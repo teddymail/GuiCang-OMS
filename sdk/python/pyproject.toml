@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fileservice-sdk"
+version = "0.1.0"
+description = "Cloud file service gateway SDK (Qiniu Kodo / Aliyun OSS / Tencent COS)"
+readme = "README.md"
+requires-python = ">=3.7"
+license = { text = "MIT" }
+keywords = ["oss", "qiniu", "aliyun", "tencent", "storage"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+]
+
+[tool.setuptools.packages.find]
+include = ["fileservice*"]

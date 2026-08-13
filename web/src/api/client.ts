@@ -1,0 +1,241 @@
+// 与网关 REST API 对齐的类型化客户端。所有请求自动携带 Admin Token。
+const TOKEN_KEY = "fs_admin_token";
+const USERNAME_KEY = "fs_admin_username";
+export const CHUNK_SIZE = 8 * 1024 * 1024;
+
+// 存储类型:各云厂商在上传时映射到自己的存储等级(七牛 fileType /
+// OSS x-oss-storage-class / COS x-cos-storage-class)。
+export const STORAGE_OPTIONS = [
+  { value: "standard", label: "标准存储" },
+  { value: "infrequent", label: "低频存储" },
+  { value: "archive", label: "归档存储" },
+  { value: "deep_archive", label: "深度归档存储" },
+] as const;
+export type StorageType = (typeof STORAGE_OPTIONS)[number]["value"];
+
+export function getToken(): string {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USERNAME_KEY);
+}
+export function getUsername(): string {
+  return localStorage.getItem(USERNAME_KEY) || "";
+}
+
+export class AuthError extends Error {
+  constructor() {
+    super("Admin Token 无效或已过期");
+    this.name = "AuthError";
+  }
+}
+
+export interface Bucket {
+  provider: string;
+  name: string;
+  domain?: string;
+  private: boolean;
+}
+
+export type ProviderType = "qiniu" | "aliyun" | "tencent" | "memory";
+
+export interface ProviderConfig {
+  type: ProviderType;
+  access_key?: string;
+  secret_key?: string;
+  secret_id?: string;
+  region_id?: string;
+  use_https?: boolean;
+  internal?: boolean;
+  endpoint?: string;
+  custom_domain?: string;
+}
+
+export interface BucketConfig {
+  name: string;
+  provider: string;
+  domain?: string;
+  private?: boolean;
+  allowed_referers?: string[];
+}
+
+export interface SystemConfig {
+  providers: Record<string, ProviderConfig>;
+  buckets: BucketConfig[];
+}
+
+export interface ObjectInfo {
+  key: string;
+  size?: number;
+  etag?: string;
+  mime_type?: string;
+  last_modified?: string;
+  storage_class?: string;
+  md5?: string;
+  region?: string;
+  status?: number;
+  restore_status?: number;
+  end_user?: string;
+  expiration?: number;
+  metadata?: Record<string, string>;
+}
+
+export interface BucketInfo {
+  name: string;
+  region?: string;
+  domain?: string;
+}
+
+export interface ListResult {
+  items: ObjectInfo[];
+  marker: string;
+}
+
+export interface Part {
+  index: number;
+  size: number;
+  sha256?: string;
+}
+
+export interface UploadSession {
+  id: string;
+  bucket: string;
+  key: string;
+  total_size: number;
+  chunk_size: number;
+  total_chunks: number;
+  mime_type?: string;
+  metadata?: Record<string, string>;
+  storage_type?: string;
+  created_at: string;
+  updated_at: string;
+  uploaded: Part[];
+  missing: number[];
+}
+
+export interface UploadToken {
+  provider: string;
+  token: string;
+  expires_at: string;
+}
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  rawBody?: BodyInit;
+  auth?: boolean;
+}
+
+export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { ...opts.headers };
+  const token = getToken();
+  if (opts.auth !== false && token) {
+    headers["Authorization"] = "Bearer " + token;
+  }
+  let body: BodyInit | undefined;
+  if (opts.rawBody !== undefined) {
+    body = opts.rawBody;
+  } else if (opts.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.body);
+  }
+  const res = await fetch("/api/v1" + path, { method: opts.method || "GET", headers, body });
+  if (res.status === 401 && opts.auth !== false) {
+    // 会话过期或凭证失效:清空本地 token 并回到登录页。
+    clearToken();
+    window.location.hash = "#/";
+    window.location.reload();
+    throw new AuthError();
+  }
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const j = await res.json();
+      msg = j?.error || msg;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  if (res.status === 204) {
+    return null as T;
+  }
+  return (await res.json()) as T;
+}
+
+export interface LoginResult {
+  token: string;
+  expires_at: string;
+}
+
+// login exchanges the admin username/password for a time-limited session
+// token. It does not carry an Authorization header itself.
+export async function login(username: string, password: string): Promise<LoginResult> {
+  const result = await api<LoginResult>("/admin/login", { method: "POST", body: { username, password }, auth: false });
+  localStorage.setItem(USERNAME_KEY, username);
+  return result;
+}
+
+// escapeObject builds the encoded "provider/bucket/key..." path suffix
+// shared by the file management endpoints.
+export function escapeObject(provider: string, bucket: string, key: string): string {
+  return [provider, bucket, ...key.split("/").map(encodeURIComponent)].join("/");
+}
+
+export async function mintURL(
+  provider: string,
+  bucket: string,
+  key: string,
+  expiresSeconds?: number,
+  download?: boolean
+): Promise<string> {
+  const q = new URLSearchParams();
+  if (expiresSeconds) q.set("expires", String(expiresSeconds));
+  if (download) q.set("download", "1");
+  const qs = q.toString();
+  const data = await api<{ url: string }>(`/url/${escapeObject(provider, bucket, key)}${qs ? `?${qs}` : ""}`);
+  return data.url;
+}
+
+export async function listBuckets(): Promise<Bucket[]> {
+  const data = await api<{ buckets: Bucket[] }>("/buckets");
+  return data.buckets || [];
+}
+
+// listProviderBuckets enumerates the buckets on a provider account
+// (qiniu/aliyun/tencent). Providers without this capability return 501.
+export async function listProviderBuckets(provider: string): Promise<BucketInfo[]> {
+  const data = await api<{ buckets: BucketInfo[] }>(`/providers/${encodeURIComponent(provider)}/buckets`);
+  return data.buckets || [];
+}
+
+export interface ObjectRef {
+  provider: string;
+  bucket: string;
+  key: string;
+}
+
+export async function createFolder(provider: string, bucket: string, key: string): Promise<{ object: ObjectInfo }> {
+  return api(`/folders/${escapeObject(provider, bucket, key)}`, { method: "PUT" });
+}
+
+export async function copyObject(src: ObjectRef, dst: ObjectRef): Promise<{ copied: number }> {
+  return api("/ops/copy", { method: "POST", body: { src, dst } });
+}
+
+export async function moveObject(src: ObjectRef, dst: ObjectRef): Promise<{ moved: number }> {
+  return api("/ops/move", { method: "POST", body: { src, dst } });
+}
+
+export async function getSystemConfig(): Promise<SystemConfig> {
+  return api<SystemConfig>("/admin/config");
+}
+
+export async function saveSystemConfig(dc: SystemConfig): Promise<SystemConfig> {
+  return api<SystemConfig>("/admin/config", { method: "PUT", body: dc });
+}

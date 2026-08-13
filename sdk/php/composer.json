@@ -1,0 +1,17 @@
+{
+    "name": "fileservice/sdk",
+    "description": "GuiCang-OMS（归藏）网关 PHP SDK：直传、分片断点续传、签名下载、文件管理（七牛 Kodo / 阿里云 OSS / 腾讯云 COS 等对象存储统一网关）",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["oss", "qiniu", "kodo", "aliyun", "tencent", "cos", "storage", "upload"],
+    "require": {
+        "php": ">=7.4",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fileservice\\": "src/"
+        }
+    }
+}

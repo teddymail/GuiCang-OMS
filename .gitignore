@@ -1,0 +1,17 @@
+# Go 构建产物
+*.exe
+*.test
+*.out
+bin/
+
+# 本地运行时数据：可能包含真实云厂商密钥的运行时配置、日志、分片会话，一律不提交
+data/
+
+# 本地启动配置（部署用 configs/config.example.yaml 模板 + 环境变量注入密钥）
+config.yaml
+
+# 前端依赖（构建产物 internal/api/webui/dist 由 go:embed 嵌入，保留在仓库中）
+web/node_modules/
+
+# 示例运行产物
+examples/go/upload/fileservice-example-upload

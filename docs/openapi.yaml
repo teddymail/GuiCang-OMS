@@ -1,0 +1,673 @@
+openapi: 3.0.3
+info:
+  title: GuiCang-OMS（归藏） API
+  description: |
+    GuiCang-OMS（归藏）：基于 Go 的云存储网关，统一对接七牛云 Kodo / 阿里云 OSS / 腾讯云 COS。
+    管理接口使用 Bearer Token；私密下载使用网关签名的 exp/sig 查询参数（302 到云厂商短时私有 URL）。
+    完整人读文档见 docs/API.md。
+  version: 1.0.0
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本地网关
+tags:
+  - name: Auth
+    description: 登录与鉴权
+  - name: Files
+    description: 文件管理（列表/元数据/删除/复制/移动/文件夹）
+  - name: Upload
+    description: 上传（直传/分片续传/直传凭证）
+  - name: Download
+    description: 私密下载（签名链接）
+  - name: Admin
+    description: 服务商与 Bucket 配置
+
+paths:
+  /healthz:
+    get:
+      tags: [Auth]
+      summary: 健康检查
+      operationId: healthz
+      responses:
+        "200":
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+
+  /api/v1/admin/login:
+    post:
+      tags: [Auth]
+      summary: 后台登录（用户名密码换会话 Token）
+      operationId: adminLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: 登录成功，返回会话 Token（exp.sig）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/buckets:
+    get:
+      tags: [Admin]
+      summary: 已配置 Bucket 列表
+      operationId: listBuckets
+      security: [{ AdminToken: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  buckets:
+                    type: array
+                    items: { $ref: "#/components/schemas/BucketItem" }
+
+  /api/v1/providers/{provider}/buckets:
+    get:
+      tags: [Admin]
+      summary: 自动发现云厂商账号下的真实 Bucket
+      operationId: listProviderBuckets
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string }, description: 服务商名（qiniu/aliyun/tencent） }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  buckets:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProviderBucket" }
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+  /api/v1/admin/config:
+    get:
+      tags: [Admin]
+      summary: 读取当前服务商与 Bucket 配置（含密钥）
+      operationId: getAdminConfig
+      security: [{ AdminToken: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DynamicConfig" }
+    put:
+      tags: [Admin]
+      summary: 原子替换并持久化服务商与 Bucket 配置（校验失败不生效）
+      operationId: putAdminConfig
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DynamicConfig" }
+      responses:
+        "200":
+          description: 应用成功，返回最新配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DynamicConfig" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/buckets/{provider}/{bucket}/files:
+    get:
+      tags: [Files]
+      summary: 文件/文件夹列表（前缀 + 分页）
+      operationId: listFiles
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: prefix, in: query, required: false, schema: { type: string }, description: 前缀定位目录，如 qiniu测试/ }
+        - { name: folder, in: query, required: false, schema: { type: integer, enum: [0, 1], default: 0 }, description: 1=目录视图，只返回该层文件与文件夹 }
+        - { name: marker, in: query, required: false, schema: { type: string }, description: 分页游标 }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100, maximum: 1000 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileListResult" }
+
+  /api/v1/files/{provider}/{bucket}/{key}:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+      - { name: bucket, in: path, required: true, schema: { type: string } }
+      - { name: key, in: path, required: true, style: simple, schema: { type: string }, description: 对象路径，可含多级目录，需一次 URL 编码 }
+    put:
+      tags: [Upload]
+      summary: 直传（原始字节流）
+      operationId: uploadDirect
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      parameters:
+        - { name: x-fs-meta-*, in: header, required: false, schema: { type: string }, description: 自定义元数据（任意前缀 x-fs-meta-） }
+      responses:
+        "200":
+          $ref: "#/components/responses/PutResult"
+    post:
+      tags: [Upload]
+      summary: 直传（multipart 表单，字段 file）
+      operationId: uploadMultipart
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                mime_type: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/PutResult"
+    delete:
+      tags: [Files]
+      summary: 删除文件；key 以 / 结尾则递归删除文件夹
+      operationId: deleteFile
+      security: [{ AdminToken: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeleteResult" }
+    get:
+      tags: [Download]
+      summary: 私密下载（需网关签名的 exp/sig；302 到云厂商短时私有 URL）
+      operationId: downloadSigned
+      security: [{ Sig: [], Exp: [] }]
+      parameters:
+        - { name: download, in: query, required: false, schema: { type: integer, enum: [1] }, description: 1=附件下载 }
+      responses:
+        "302":
+          description: 重定向到云厂商签名 URL（Location）
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/meta/{provider}/{bucket}/{key}:
+    get:
+      tags: [Files]
+      summary: 对象元数据（Stat）
+      operationId: statFile
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { $ref: "#/components/schemas/ObjectInfo" }
+
+  /api/v1/relay/{provider}/{bucket}/{key}:
+    get:
+      tags: [Download]
+      summary: 网关中转流式下载（支持 Range，需 admin Token）
+      operationId: relayFile
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: Range, in: header, required: false, schema: { type: string }, description: 字节范围，如 bytes=0-1023 }
+      responses:
+        "200":
+          description: 文件流
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "206":
+          description: 部分内容（Range）
+
+  /api/v1/url/{provider}/{bucket}/{key}:
+    get:
+      tags: [Download]
+      summary: 生成网关签名下载链接
+      operationId: mintURL
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: expires, in: query, required: false, schema: { type: integer, description: 有效期秒数，默认 default_ttl } }
+        - { name: download, in: query, required: false, schema: { type: integer, enum: [1] } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MintURLResult" }
+
+  /api/v1/upload-tokens:
+    post:
+      tags: [Upload]
+      summary: 生成云厂商直传凭证（公网客户端直传）
+      operationId: uploadToken
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadTokenRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadTokenResponse" }
+
+  /api/v1/upload/sessions:
+    post:
+      tags: [Upload]
+      summary: 创建分片上传会话（传 session_id 可续传）
+      operationId: createSession
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionRequest" }
+      responses:
+        "201":
+          description: 会话已创建
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+
+  /api/v1/upload/sessions/{id}:
+    get:
+      tags: [Upload]
+      summary: 查询会话进度（断点续传）
+      operationId: getSession
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+    delete:
+      tags: [Upload]
+      summary: 中止并清理会话
+      operationId: abortSession
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: 已删除
+
+  /api/v1/upload/sessions/{id}/chunks/{index}:
+    put:
+      tags: [Upload]
+      summary: 上传分片（原始字节）
+      operationId: uploadChunk
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: index, in: path, required: true, schema: { type: integer, minimum: 0 }, description: 分片序号，从 0 开始 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: 分片已存储，返回进度
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChunkResult" }
+
+  /api/v1/upload/sessions/{id}/complete:
+    post:
+      tags: [Upload]
+      summary: 合并分片写入云端
+      operationId: completeSession
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          $ref: "#/components/responses/PutResult"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/folders/{provider}/{bucket}/{key}:
+    put:
+      tags: [Files]
+      summary: 创建空文件夹（key 以 / 结尾）
+      operationId: createFolder
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: key, in: path, required: true, schema: { type: string }, description: 以 / 结尾，如 docs/ }
+      responses:
+        "200":
+          $ref: "#/components/responses/PutResult"
+
+  /api/v1/ops/copy:
+    post:
+      tags: [Files]
+      summary: 复制文件/文件夹（可跨 bucket）
+      operationId: copyObject
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CopyMoveRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CopyMoveResult" }
+
+  /api/v1/ops/move:
+    post:
+      tags: [Files]
+      summary: 移动文件/文件夹（可跨 bucket）
+      operationId: moveObject
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CopyMoveRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CopyMoveResult" }
+
+components:
+  securitySchemes:
+    AdminToken:
+      type: http
+      scheme: bearer
+      description: 管理接口 Token（auth.admin_token 或登录会话 Token）
+    Sig:
+      type: apiKey
+      in: query
+      name: sig
+      description: 下载签名（GET /api/v1/url 签发）
+    Exp:
+      type: apiKey
+      in: query
+      name: exp
+      description: 签名过期时间（unix 秒）
+
+  responses:
+    BadRequest:
+      description: 参数或校验失败
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: 缺少或无效 Token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: 签名过期/不匹配/IP 不匹配或云端拒绝
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: 对象不存在或 bucket 未配置
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: 目标已存在或会话未完成
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotImplemented:
+      description: 供应商不支持该操作
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PutResult:
+      description: 上传成功
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              object: { $ref: "#/components/schemas/ObjectInfo" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, example: "object not found" }
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, example: admin }
+        password: { type: string, example: "admin123456" }
+
+    LoginResponse:
+      type: object
+      properties:
+        token: { type: string, example: "1786649036.<hex-sig>" }
+        expires_at: { type: string, format: date-time }
+
+    BucketItem:
+      type: object
+      properties:
+        name: { type: string, example: agent-resume }
+        provider: { type: string, example: qiniu }
+        domain: { type: string, example: "https://cdn.example.com" }
+        private: { type: boolean, default: true }
+
+    ProviderBucket:
+      type: object
+      properties:
+        name: { type: string }
+        region: { type: string }
+        domain: { type: string }
+
+    ObjectInfo:
+      type: object
+      properties:
+        key: { type: string, example: "docs/report.pdf" }
+        size: { type: integer, format: int64 }
+        etag: { type: string }
+        mime_type: { type: string }
+        last_modified: { type: string, format: date-time }
+        storage_class: { type: string, enum: [standard, infrequent, archive, deep_archive] }
+        md5: { type: string }
+        region: { type: string }
+        status: { type: integer, description: 0=启用 1=禁用（七牛） }
+        restore_status: { type: integer, description: 1=解冻中 2=解冻完成（七牛归档） }
+        end_user: { type: string }
+        expiration: { type: integer, format: int64 }
+        metadata: { type: object, additionalProperties: { type: string } }
+
+    FileListResult:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ObjectInfo" }
+        marker: { type: string, description: 分页游标，空表示没有更多 }
+
+    DeleteResult:
+      type: object
+      properties:
+        deleted: { type: string, description: 已删除的文件 key }
+        deleted_folder: { type: string, description: 已递归删除的文件夹 key }
+        objects: { type: integer, description: 递归删除的对象数量 }
+
+    CopyMoveRequest:
+      type: object
+      required: [src, dst]
+      properties:
+        src: { $ref: "#/components/schemas/ObjectRef" }
+        dst: { $ref: "#/components/schemas/ObjectRef" }
+
+    ObjectRef:
+      type: object
+      required: [provider, bucket, key]
+      properties:
+        provider: { type: string }
+        bucket: { type: string }
+        key: { type: string }
+
+    CopyMoveResult:
+      type: object
+      properties:
+        copied: { type: integer, description: 复制的对象数量 }
+        moved: { type: integer, description: 移动的对象数量 }
+        src: { type: string }
+        dst: { type: string }
+
+    MintURLResult:
+      type: object
+      properties:
+        url: { type: string, description: 网关签名下载链接 }
+        resource: { type: string, description: 签名资源路径 }
+        expires_at: { type: string, format: date-time }
+
+    UploadTokenRequest:
+      type: object
+      required: [bucket, key]
+      properties:
+        bucket: { type: string, example: "qiniu/agent-resume", description: 服务商/bucket 复合标识 }
+        key: { type: string }
+        expires_seconds: { type: integer, default: 900 }
+        storage_type: { type: string, enum: [standard, infrequent, archive, deep_archive], default: standard }
+
+    UploadTokenResponse:
+      type: object
+      properties:
+        provider: { type: string }
+        token: { type: string, description: 七牛上传令牌 / OSS 预签名 PUT URL / COS 预签名 URL }
+        expires_at: { type: string, format: date-time }
+
+    SessionRequest:
+      type: object
+      required: [bucket, key, total_size]
+      properties:
+        bucket: { type: string, example: "qiniu/agent-resume" }
+        key: { type: string }
+        total_size: { type: integer, format: int64 }
+        chunk_size: { type: integer, format: int64, default: 8388608, minimum: 1048576, maximum: 536870912, description: 1MiB~512MiB }
+        mime_type: { type: string }
+        metadata: { type: object, additionalProperties: { type: string } }
+        storage_type: { type: string, enum: [standard, infrequent, archive, deep_archive] }
+        session_id: { type: string, description: 上次的会话 ID，续传时传入 }
+
+    Session:
+      type: object
+      properties:
+        id: { type: string }
+        bucket: { type: string }
+        key: { type: string }
+        total_size: { type: integer, format: int64 }
+        chunk_size: { type: integer, format: int64 }
+        total_chunks: { type: integer }
+        mime_type: { type: string }
+        storage_type: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        uploaded:
+          type: array
+          items: { $ref: "#/components/schemas/Part" }
+        missing:
+          type: array
+          items: { type: integer }
+          description: 尚未上传的分片序号
+
+    Part:
+      type: object
+      properties:
+        index: { type: integer }
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+
+    ChunkResult:
+      type: object
+      properties:
+        index: { type: integer }
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+        uploaded:
+          type: array
+          items: { $ref: "#/components/schemas/Part" }
+        missing:
+          type: array
+          items: { type: integer }
+
+    DynamicConfig:
+      type: object
+      properties:
+        providers:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/ProviderConfig" }
+        buckets:
+          type: array
+          items: { $ref: "#/components/schemas/BucketConfig" }
+
+    ProviderConfig:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [qiniu, aliyun, tencent, memory] }
+        access_key: { type: string }
+        secret_key: { type: string }
+        secret_id: { type: string, description: 腾讯 SecretId }
+        region_id: { type: string, example: "z0" }
+        use_https: { type: boolean, default: true }
+        internal: { type: boolean, default: false, description: 同云内网端点 }
+        endpoint: { type: string }
+        custom_domain: { type: string }
+
+    BucketConfig:
+      type: object
+      required: [name, provider]
+      properties:
+        name: { type: string }
+        provider: { type: string }
+        domain: { type: string, description: 下载域名（七牛私有桶必填） }
+        private: { type: boolean, default: true }
+        allowed_referers:
+          type: array
+          items: { type: string }

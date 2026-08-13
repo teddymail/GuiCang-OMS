@@ -1,0 +1,74 @@
+# GuiCang-OMS（归藏）云存储文件服务配置示例
+# 启动：go run ./cmd/gateway -config configs/config.example.yaml
+# 密钥建议通过环境变量注入，例如：
+#   FILESERVICE_APP_SECRET=... FILESERVICE_ADMIN_USERNAME=admin FILESERVICE_ADMIN_PASSWORD=... \
+#   QINIU_ACCESS_KEY=... QINIU_SECRET_KEY=... \
+#   go run ./cmd/gateway -config configs/config.example.yaml
+server:
+  addr: ":8080"
+  read_timeout: 30s
+  write_timeout: 0s          # 0 = 不限时（上传大文件）
+  idle_timeout: 120s
+  max_body_bytes: 1073741824  # 1 GiB
+  upload_dir: "data/upload"   # 分片续传会话落盘目录
+  session_ttl: 24h            # 未完成会话保留时间
+
+auth:
+  # 网关签名密钥（下载链接 HMAC-SHA256），必须修改！
+  app_secret: "change-me-app-secret"
+  # 管理后台登录用户名/密码（部署时通过环境变量注入，如
+  # FILESERVICE_ADMIN_USERNAME / FILESERVICE_ADMIN_PASSWORD）
+  admin_username: "admin"
+  admin_password: "change-me-admin-password"
+  # 管理接口静态 Bearer Token，供 API 客户端（curl/脚本）使用；也是
+  # 未配置 admin_password 时的登录密码回退
+  admin_token: "change-me-admin-token"
+  admin_session_ttl: 24h     # 后台登录会话有效期
+  default_ttl: 15m            # 签名的下载链接默认有效期
+  upstream_ttl: 10m           # 重定向后的云厂商签名 URL 有效期
+  bind_ip: false              # true 则签名绑定客户端 IP，防盗链
+
+# 多个云厂商 Provider 可同时配置；type 支持 qiniu / aliyun / tencent / memory
+providers:
+  qiniu:
+    type: qiniu
+    access_key: ""            # 或环境变量 QINIU_ACCESS_KEY
+    secret_key: ""            # 或环境变量 QINIU_SECRET_KEY
+    region_id: "z0"           # z0 华东 / z1 华北 / z2 华南 / na0 北美 / as0 新加坡
+    use_https: true
+  aliyun:
+    type: aliyun
+    access_key: ""
+    secret_key: ""
+    region_id: "oss-cn-hangzhou"
+    use_https: true
+    # endpoint: "aliyuncs.com"          # 默认域名后缀，可选
+    # custom_domain: "cdn.example.com"  # CNAME 模式，可选
+  tencent:
+    type: tencent
+    access_key: ""            # 腾讯云 SecretId 的别名（二选一）
+    secret_key: ""
+    # secret_id: ""           # 腾讯云 SecretId（优先于 access_key）
+    region_id: "ap-guangzhou"
+    use_https: true
+    # custom_domain: "cdn.example.com"  # 可选
+  local:
+    type: memory              # 仅用于本地测试，重启后数据丢失
+
+# Bucket 路由：把每个 Bucket 绑定到某个 Provider
+# private 默认 true（文件完全私密）；qiniu 私有桶必须配置下载域名
+buckets:
+  - name: "my-bucket"
+    provider: "qiniu"
+    domain: "https://download.example.com"
+    private: true
+  - name: "ali-bucket"
+    provider: "aliyun"
+    private: true             # 不配域名时回退到 OSS 默认端点签名
+  - name: "cos-bucket"
+    provider: "tencent"
+    private: true
+  - name: "local-bucket"
+    provider: "local"
+    domain: "http://127.0.0.1:8080"
+    private: true
