@@ -12,16 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"fileservice/internal/appkey"
 	"fileservice/internal/auth"
 	"fileservice/internal/provider"
 )
 
 func (s *Server) mintURL(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.pathRoute(w, r); !ok {
-		return
-	}
-	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("bucket")) {
 		return
 	}
 	bucket := r.PathValue("bucket")
@@ -118,9 +114,6 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 func (s *Server) relayFile(w http.ResponseWriter, r *http.Request) {
 	route, ok := s.pathRoute(w, r)
 	if !ok {
-		return
-	}
-	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("bucket")) {
 		return
 	}
 	bucket := route.Remote()

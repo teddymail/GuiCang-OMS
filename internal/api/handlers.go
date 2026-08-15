@@ -133,9 +133,6 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("bucket")) {
-		return
-	}
 	bucket := route.Remote()
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	opts := provider.ListOptions{
@@ -164,9 +161,6 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePerm(w, r, appkey.PermDelete, r.PathValue("bucket")) {
-		return
-	}
 	bucket := route.Remote()
 	key := r.PathValue("key")
 	if strings.HasSuffix(key, "/") {
@@ -192,9 +186,6 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
 	route, ok := s.pathRoute(w, r)
 	if !ok {
-		return
-	}
-	if !s.requirePerm(w, r, appkey.PermWrite, r.PathValue("bucket")) {
 		return
 	}
 	bucket := route.Remote()
@@ -245,9 +236,6 @@ func (s *Server) deleteFolder(r *http.Request, route provider.BucketRoute, bucke
 func (s *Server) statFile(w http.ResponseWriter, r *http.Request) {
 	route, ok := s.pathRoute(w, r)
 	if !ok {
-		return
-	}
-	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("bucket")) {
 		return
 	}
 	bucket := route.Remote()

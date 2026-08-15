@@ -21,6 +21,18 @@ import (
 	"fileservice/internal/upload"
 )
 
+// insecureAppSecrets are well-known default values that must never be
+// used outside local development: the admin console's built-in app key
+// (full file API access) and every signed download URL are derived from
+// auth.app_secret, so a predictable value lets anyone on the network
+// call the file APIs as admin.
+var insecureAppSecrets = map[string]bool{
+	"change-me-app-secret":     true,
+	"dev-app-secret-change-me": true,
+	"dev-only-change-me":       true,
+	"demo-app-secret":          true,
+}
+
 // buildProviders constructs provider instances from their configs.
 func buildProviders(pcs map[string]config.ProviderConfig) (map[string]provider.Provider, error) {
 	providers := make(map[string]provider.Provider, len(pcs))
@@ -157,6 +169,9 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	keys, err := appkey.NewStore(cfg.Server.KeysStore)
 	if err != nil {
 		return fmt.Errorf("app keys store: %w", err)
+	}
+	if insecureAppSecrets[cfg.Auth.AppSecret] {
+		slog.Warn("auth.app_secret is a well-known default; anyone on the network can derive the admin file key. Set FILESERVICE_APP_SECRET to a random value before deploying")
 	}
 	srv := api.New(cfg, registry, store, nil, cm, keys)
 

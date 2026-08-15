@@ -1085,3 +1085,91 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 		t.Fatalf("move into self: want 400, got %d", resp.StatusCode)
 	}
 }
+
+// TestRouteAuthMatrix locks the routing-level auth contract: admin
+// endpoints accept only admin/session tokens, file endpoints accept
+// only app keys, and path-bucket permissions are enforced per route.
+func TestRouteAuthMatrix(t *testing.T) {
+	ts, srv := newTestServer(t)
+
+	// Scoped key with read-only access to bucket "test".
+	readKey := &appkey.Key{
+		ID:         appkey.NewID(),
+		Name:       "read-only",
+		SecretHash: appkey.HashSecret("sk_read_only_test"),
+		Enabled:    true,
+		Buckets:    []appkey.BucketPerm{{Bucket: "test", Perms: []string{appkey.PermRead}}},
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+	if err := srv.keys.Create(readKey); err != nil {
+		t.Fatal(err)
+	}
+
+	// Login to obtain a session token.
+	body, _ := json.Marshal(map[string]string{"username": testUser, "password": testPass})
+	resp := do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/admin/login", bytes.NewReader(body)))
+	var loginOut struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&loginOut); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	session := loginOut.Token
+
+	// get issues a request with the given bearer credential.
+	get := func(method, path, cred string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(method, ts.URL+path, nil)
+		if cred != "" {
+			req.Header.Set("Authorization", "Bearer "+cred)
+		}
+		return do(t, req)
+	}
+
+	cases := []struct {
+		name               string
+		method, path, cred string
+		want               int
+	}{
+		{"admin api + app key -> 401", http.MethodGet, "/api/v1/buckets", testAppKey, http.StatusUnauthorized},
+		{"admin api + session -> 200", http.MethodGet, "/api/v1/buckets", session, http.StatusOK},
+		{"file api + session -> 401", http.MethodGet, "/api/v1/buckets/test/files?folder=1", session, http.StatusUnauthorized},
+		{"file api + admin token -> 401", http.MethodGet, "/api/v1/buckets/test/files?folder=1", testAdmin, http.StatusUnauthorized},
+		{"file api + app key -> 200", http.MethodGet, "/api/v1/buckets/test/files?folder=1", testAppKey, http.StatusOK},
+		{"file api + no cred -> 401", http.MethodGet, "/api/v1/buckets/test/files?folder=1", "", http.StatusUnauthorized},
+		{"my buckets + scoped read key -> 200", http.MethodGet, "/api/v1/my/buckets", "sk_read_only_test", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := get(tc.method, tc.path, tc.cred)
+			resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("got %d, want %d", resp.StatusCode, tc.want)
+			}
+		})
+	}
+
+	// Path-bucket permission from the route table: a read-only key can
+	// list but cannot upload (write) or delete.
+	if resp := get(http.MethodPut, "/api/v1/files/test/denied.txt", "sk_read_only_test"); resp.StatusCode != http.StatusForbidden {
+		resp.Body.Close()
+		t.Fatalf("read-only upload: got %d, want 403", resp.StatusCode)
+	} else {
+		resp.Body.Close()
+	}
+	if resp := get(http.MethodDelete, "/api/v1/files/test/denied.txt", "sk_read_only_test"); resp.StatusCode != http.StatusForbidden {
+		resp.Body.Close()
+		t.Fatalf("read-only delete: got %d, want 403", resp.StatusCode)
+	} else {
+		resp.Body.Close()
+	}
+	// The admin console's built-in key passes every route-level check.
+	if resp := get(http.MethodPut, "/api/v1/files/test/ok.txt", testAppKey); resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		t.Fatalf("admin key upload: got %d, want 200", resp.StatusCode)
+	} else {
+		resp.Body.Close()
+	}
+}

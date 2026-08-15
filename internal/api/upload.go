@@ -19,9 +19,6 @@ func (s *Server) uploadDirect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePerm(w, r, appkey.PermWrite, r.PathValue("bucket")) {
-		return
-	}
 	bucket := route.Remote()
 	key := r.PathValue("key")
 	opts := putOptionsFromHeaders(r)
@@ -62,9 +59,6 @@ func (s *Server) uploadDirect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) uploadMultipart(w http.ResponseWriter, r *http.Request) {
 	route, ok := s.pathRoute(w, r)
 	if !ok {
-		return
-	}
-	if !s.requirePerm(w, r, appkey.PermWrite, r.PathValue("bucket")) {
 		return
 	}
 	bucket := route.Remote()

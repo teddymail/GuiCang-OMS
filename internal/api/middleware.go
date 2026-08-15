@@ -191,35 +191,61 @@ type principal struct {
 	key   *appkey.Key
 }
 
-// keyGuard authenticates file APIs with an app key only. Admin
-// credentials (login session token / admin_token) are deliberately NOT
-// accepted: uploads and file management are authorized exclusively by
-// 接入密钥, while the username/password login is for the admin console.
+// authorizeKey authenticates a request with an app key (sk_xxx) and
+// records the principal in the request context. Admin credentials
+// (login session token / admin_token) are deliberately NOT accepted:
+// uploads and file management are authorized exclusively by 接入密钥,
+// while the username/password login is for the admin console.
 //
 // The admin console uses the built-in key derived from the gateway
 // secret (auth.AdminAppKey), which behaves like the admin principal;
 // external systems use scoped keys created on the 「接入密钥」 page.
-func (s *Server) keyGuard(next http.HandlerFunc) http.HandlerFunc {
+func (s *Server) authorizeKey(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	token := bearerToken(r)
+	if token == "" {
+		writeError(w, http.StatusUnauthorized, "missing app key")
+		return nil, false
+	}
+	p := principal{}
+	switch {
+	case subtle.ConstantTimeCompare([]byte(token), []byte(auth.AdminAppKey(s.cfg.Auth.AppSecret))) == 1:
+		p.admin = true // admin console's built-in app key
+	case s.keys != nil:
+		if k, ok := s.keys.GetBySecret(token); ok && k.Enabled {
+			p.key = k
+		}
+	}
+	if !p.admin && p.key == nil {
+		writeError(w, http.StatusUnauthorized, "invalid or missing app key")
+		return nil, false
+	}
+	return r.WithContext(context.WithValue(r.Context(), principalKey{}, p)), true
+}
+
+// guard is the single routing-level auth gate. It authenticates the
+// request for the route's authLevel, enforces the route's bucket
+// permission against the {bucket} path segment, and only then calls
+// the handler — so handlers never repeat auth or path-bucket checks.
+func (s *Server) guard(auth authLevel, perm string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := bearerToken(r)
-		if token == "" {
-			writeError(w, http.StatusUnauthorized, "missing app key")
-			return
-		}
-		p := principal{}
-		switch {
-		case subtle.ConstantTimeCompare([]byte(token), []byte(auth.AdminAppKey(s.cfg.Auth.AppSecret))) == 1:
-			p.admin = true // admin console's built-in app key
-		case s.keys != nil:
-			if k, ok := s.keys.GetBySecret(token); ok && k.Enabled {
-				p.key = k
+		switch auth {
+		case authAdmin:
+			if !s.validAdmin(r) {
+				writeError(w, http.StatusUnauthorized, "invalid or missing admin token")
+				return
 			}
+		case authKey:
+			var ok bool
+			if r, ok = s.authorizeKey(w, r); !ok {
+				return
+			}
+		case authPublic, authSigned:
+			// authSigned is enforced by its own signature middleware.
 		}
-		if !p.admin && p.key == nil {
-			writeError(w, http.StatusUnauthorized, "invalid or missing app key")
+		if perm != "" && !s.requirePerm(w, r, perm, r.PathValue("bucket")) {
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		h(w, r)
 	}
 }
 

@@ -238,7 +238,7 @@ paths:
       tags: [Files]
       summary: 文件/文件夹列表（前缀 + 分页）
       operationId: listFiles
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: prefix, in: query, required: false, schema: { type: string }, description: 前缀定位目录，如 qiniu测试/ }
@@ -261,7 +261,7 @@ paths:
       tags: [Upload]
       summary: 直传（原始字节流）
       operationId: uploadDirect
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       requestBody:
         required: true
         content:
@@ -276,7 +276,7 @@ paths:
       tags: [Upload]
       summary: 直传（multipart 表单，字段 file）
       operationId: uploadMultipart
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       requestBody:
         required: true
         content:
@@ -293,7 +293,7 @@ paths:
       tags: [Files]
       summary: 删除文件；key 以 / 结尾则递归删除文件夹
       operationId: deleteFile
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       responses:
         "200":
           description: OK
@@ -318,7 +318,7 @@ paths:
       tags: [Files]
       summary: 对象元数据（Stat）
       operationId: statFile
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string } }
@@ -337,7 +337,7 @@ paths:
       tags: [Download]
       summary: 网关中转流式下载（支持 Range，需 admin Token）
       operationId: relayFile
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string } }
@@ -355,7 +355,7 @@ paths:
       tags: [Download]
       summary: 生成网关签名下载链接
       operationId: mintURL
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string } }
@@ -373,7 +373,7 @@ paths:
       tags: [Upload]
       summary: 生成云厂商直传凭证（公网客户端直传）
       operationId: uploadToken
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       requestBody:
         required: true
         content:
@@ -391,7 +391,7 @@ paths:
       tags: [Upload]
       summary: 创建分片上传会话（传 session_id 可续传）
       operationId: createSession
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       requestBody:
         required: true
         content:
@@ -409,7 +409,7 @@ paths:
       tags: [Upload]
       summary: 查询会话进度（断点续传）
       operationId: getSession
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
@@ -422,7 +422,7 @@ paths:
       tags: [Upload]
       summary: 中止并清理会话
       operationId: abortSession
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
@@ -434,7 +434,7 @@ paths:
       tags: [Upload]
       summary: 上传分片（原始字节）
       operationId: uploadChunk
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: index, in: path, required: true, schema: { type: integer, minimum: 0 }, description: 分片序号，从 0 开始 }
@@ -455,7 +455,7 @@ paths:
       tags: [Upload]
       summary: 合并分片写入云端
       operationId: completeSession
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
@@ -469,7 +469,7 @@ paths:
       tags: [Files]
       summary: 创建空文件夹（key 以 / 结尾）
       operationId: createFolder
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       parameters:
         - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string }, description: 以 / 结尾，如 docs/ }
@@ -482,7 +482,7 @@ paths:
       tags: [Files]
       summary: 复制文件/文件夹（可跨 bucket）
       operationId: copyObject
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       requestBody:
         required: true
         content:
@@ -500,7 +500,7 @@ paths:
       tags: [Files]
       summary: 移动文件/文件夹（可跨 bucket）
       operationId: moveObject
-      security: [{ AdminToken: [] }]
+      security: [{ AppKey: [] }]
       requestBody:
         required: true
         content:
@@ -519,6 +519,10 @@ components:
       type: http
       scheme: bearer
       description: 后台管理接口 Token（auth.admin_token 或登录会话 Token）。文件接口不认此 Token，一律使用接入密钥 sk_xxx，并按 bucket×权限收窄
+    AppKey:
+      type: http
+      scheme: bearer
+      description: 接入密钥（sk_xxx），后台「接入密钥」页签发，绑定 bucket + 权限（read/write/delete/manage）。文件接口唯一鉴权方式；管理接口不认此密钥
     Sig:
       type: apiKey
       in: query

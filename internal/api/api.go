@@ -52,67 +52,91 @@ func New(cfg *config.Config, registry *provider.Registry, store *upload.Store, l
 	}
 }
 
-// Handler assembles the full route table with middleware.
+// authLevel declares which credential a route requires. The level is
+// enforced by guard() before the handler runs, so every route's auth
+// contract lives in one table instead of inside handlers.
+type authLevel uint8
+
+const (
+	authPublic authLevel = iota // no credential (healthz / login / console)
+	authAdmin                   // static admin token or login session token
+	authKey                     // app key (sk_xxx), admin console key included
+	authSigned                  // gateway exp+sig download signature
+)
+
+// routeSpec declares one API route together with its authentication
+// level and the bucket permission it requires. perm is enforced against
+// the {bucket} path segment before the handler runs; routes whose
+// bucket arrives in the JSON body (upload tokens, upload sessions,
+// copy/move) leave perm empty and check it inside the handler.
+type routeSpec struct {
+	method, pattern string
+	auth            authLevel
+	perm            string
+	handler         http.HandlerFunc
+}
+
+// Handler assembles the full route table with middleware. Auth and
+// per-bucket authorization are declared per route and enforced by
+// guard(), keeping the API's security contract in one readable place.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /healthz", s.health)
-	mux.HandleFunc("POST /api/v1/admin/login", s.login)
-	mux.HandleFunc("GET /api/v1/buckets", s.admin(s.listBuckets))
-	mux.HandleFunc("GET /api/v1/my/buckets", s.keyGuard(s.myBuckets))
-	mux.HandleFunc("GET /api/v1/providers/{provider}/buckets", s.admin(s.listProviderBuckets))
-	mux.HandleFunc("GET /api/v1/admin/config", s.admin(s.getAdminConfig))
-	mux.HandleFunc("PUT /api/v1/admin/config", s.admin(s.putAdminConfig))
+	routes := []routeSpec{
+		// Public.
+		{http.MethodGet, "/healthz", authPublic, "", s.health},
+		{http.MethodPost, "/api/v1/admin/login", authPublic, "", s.login},
 
-	// Scoped app keys (接入密钥) management, admin only.
-	mux.HandleFunc("GET /api/v1/admin/keys", s.admin(s.listAppKeys))
-	mux.HandleFunc("POST /api/v1/admin/keys", s.admin(s.createAppKey))
-	mux.HandleFunc("PUT /api/v1/admin/keys/{id}", s.admin(s.updateAppKey))
-	mux.HandleFunc("DELETE /api/v1/admin/keys/{id}", s.admin(s.deleteAppKey))
+		// Admin management (admin token / login session token).
+		{http.MethodGet, "/api/v1/buckets", authAdmin, "", s.listBuckets},
+		{http.MethodGet, "/api/v1/providers/{provider}/buckets", authAdmin, "", s.listProviderBuckets},
+		{http.MethodGet, "/api/v1/admin/config", authAdmin, "", s.getAdminConfig},
+		{http.MethodPut, "/api/v1/admin/config", authAdmin, "", s.putAdminConfig},
+		{http.MethodGet, "/api/v1/admin/keys", authAdmin, "", s.listAppKeys},
+		{http.MethodPost, "/api/v1/admin/keys", authAdmin, "", s.createAppKey},
+		{http.MethodPut, "/api/v1/admin/keys/{id}", authAdmin, "", s.updateAppKey},
+		{http.MethodDelete, "/api/v1/admin/keys/{id}", authAdmin, "", s.deleteAppKey},
 
-	// File management (接入密钥 only). Buckets are identified by their
-	// globally unique name; the provider is resolved internally, so
-	// upstream clients never see it.
-	mux.HandleFunc("GET /api/v1/buckets/{bucket}/files", s.keyGuard(s.listFiles))
-	mux.HandleFunc("PUT /api/v1/files/{bucket}/{key...}", s.keyGuard(s.uploadDirect))
-	mux.HandleFunc("POST /api/v1/files/{bucket}/{key...}", s.keyGuard(s.uploadMultipart))
-	mux.HandleFunc("DELETE /api/v1/files/{bucket}/{key...}", s.keyGuard(s.deleteFile))
-	mux.HandleFunc("GET /api/v1/meta/{bucket}/{key...}", s.keyGuard(s.statFile))
-	mux.HandleFunc("GET /api/v1/relay/{bucket}/{key...}", s.keyGuard(s.relayFile))
-	mux.HandleFunc("GET /api/v1/url/{bucket}/{key...}", s.keyGuard(s.mintURL))
-	mux.HandleFunc("POST /api/v1/upload-tokens", s.keyGuard(s.uploadToken))
-	mux.HandleFunc("PUT /api/v1/folders/{bucket}/{key...}", s.keyGuard(s.createFolder))
-	mux.HandleFunc("POST /api/v1/ops/copy", s.keyGuard(s.copyObject))
-	mux.HandleFunc("POST /api/v1/ops/move", s.keyGuard(s.moveObject))
+		// File management (app key only; bucket permission from path).
+		{http.MethodGet, "/api/v1/my/buckets", authKey, "", s.myBuckets},
+		{http.MethodGet, "/api/v1/buckets/{bucket}/files", authKey, appkey.PermRead, s.listFiles},
+		{http.MethodPut, "/api/v1/files/{bucket}/{key...}", authKey, appkey.PermWrite, s.uploadDirect},
+		{http.MethodPost, "/api/v1/files/{bucket}/{key...}", authKey, appkey.PermWrite, s.uploadMultipart},
+		{http.MethodDelete, "/api/v1/files/{bucket}/{key...}", authKey, appkey.PermDelete, s.deleteFile},
+		{http.MethodGet, "/api/v1/meta/{bucket}/{key...}", authKey, appkey.PermRead, s.statFile},
+		{http.MethodGet, "/api/v1/relay/{bucket}/{key...}", authKey, appkey.PermRead, s.relayFile},
+		{http.MethodGet, "/api/v1/url/{bucket}/{key...}", authKey, appkey.PermRead, s.mintURL},
+		{http.MethodPut, "/api/v1/folders/{bucket}/{key...}", authKey, appkey.PermWrite, s.createFolder},
 
-	// Resumable multipart upload sessions (接入密钥 only).
-	mux.HandleFunc("POST /api/v1/upload/sessions", s.keyGuard(s.createSession))
-	mux.HandleFunc("GET /api/v1/upload/sessions/{id}", s.keyGuard(s.getSession))
-	mux.HandleFunc("PUT /api/v1/upload/sessions/{id}/chunks/{index}", s.keyGuard(s.uploadChunk))
-	mux.HandleFunc("POST /api/v1/upload/sessions/{id}/complete", s.keyGuard(s.completeSession))
-	mux.HandleFunc("DELETE /api/v1/upload/sessions/{id}", s.keyGuard(s.abortSession))
+		// File operations whose bucket arrives in the JSON body; the
+		// handler re-checks the principal against the body bucket.
+		{http.MethodPost, "/api/v1/upload-tokens", authKey, "", s.uploadToken},
+		{http.MethodPost, "/api/v1/ops/copy", authKey, "", s.copyObject},
+		{http.MethodPost, "/api/v1/ops/move", authKey, "", s.moveObject},
+		{http.MethodPost, "/api/v1/upload/sessions", authKey, "", s.createSession},
+		{http.MethodGet, "/api/v1/upload/sessions/{id}", authKey, "", s.getSession},
+		{http.MethodPut, "/api/v1/upload/sessions/{id}/chunks/{index}", authKey, "", s.uploadChunk},
+		{http.MethodPost, "/api/v1/upload/sessions/{id}/complete", authKey, "", s.completeSession},
+		{http.MethodDelete, "/api/v1/upload/sessions/{id}", authKey, "", s.abortSession},
 
-	// Private download: requires exp+sig query parameters minted by
-	// GET /api/v1/url. Issues a 302 to a short-lived provider URL.
+		// Private download: exp+sig query parameters minted by
+		// GET /api/v1/url. Issues a 302 to a short-lived provider URL.
+		{http.MethodGet, "/api/v1/files/{bucket}/{key...}", authSigned, "", s.download},
+	}
 	signed := s.signer.Middleware(s.cfg.Auth.DefaultTTL, s.cfg.Auth.BindIP)
-	mux.Handle("GET /api/v1/files/{bucket}/{key...}", signed(http.HandlerFunc(s.download)))
+	for _, rt := range routes {
+		h := rt.handler
+		if rt.auth == authSigned {
+			h = signed(h).ServeHTTP
+		}
+		mux.HandleFunc(rt.method+" "+rt.pattern, s.guard(rt.auth, rt.perm, h))
+	}
 
 	// Admin console (React SPA, public page; APIs remain token-gated).
 	mux.HandleFunc("GET /admin", s.adminUI)
 	mux.HandleFunc("GET /admin/", s.adminUI)
 
 	return recoverer(s.log, logging(s.log, cors(mux)))
-}
-
-// admin guards a handler with the bearer admin token.
-func (s *Server) admin(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.validAdmin(r) {
-			writeError(w, http.StatusUnauthorized, "invalid or missing admin token")
-			return
-		}
-		next(w, r)
-	}
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
