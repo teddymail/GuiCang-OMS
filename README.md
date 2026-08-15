@@ -306,7 +306,7 @@ docker run -d --name guicang-oms -p 8080:8080 \
   guicang-oms
 ```
 
-发布后的镜像由 GitHub Actions 自动构建（每次推送到 `main` 或打 `v*` tag 触发，支持 amd64 / arm64）：
+发布后的镜像由 GitHub Actions 自动构建（**仅打 `v*` tag 触发**，支持 amd64 / arm64）：
 默认发布到 ghcr.io，在仓库 Settings → Secrets 配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 后还会同步发布到
 Docker Hub。线上直接拉取运行：
 

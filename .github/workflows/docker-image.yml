@@ -1,6 +1,5 @@
-# 推送代码到 main 或打 v* tag 时，都从源码重新构建多架构镜像并发布：
-# - 打 tag：产出 <版本> 标签（如 v0.1.0）+ latest + commit-sha
-# - 推 main：产出 latest + commit-sha
+# 仅在打 v* tag 时从源码重新构建多架构镜像并发布：
+# 产出 <版本> 标签（如 v0.1.0）+ latest + commit-sha。
 # - ghcr.io/<owner>/guicang-oms（无需额外配置，GITHUB_TOKEN 自动授权）
 # - Docker Hub <DOCKERHUB_USERNAME>/guicang-oms（需在仓库 Settings → Secrets 配置
 #   DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN，配置后自动发布）
@@ -8,7 +7,6 @@ name: Build & Push Docker Image
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -52,19 +50,12 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           ghcr="ghcr.io/${GITHUB_REPOSITORY,,}"
-          printf -v tags '%s:latest\n%s:%s' "$ghcr" "$ghcr" "$GITHUB_SHA"
-          # 打 tag（v*）时额外产出对应版本标签（如 v0.1.0），同时刷新 latest
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            printf -v tags '%s\n%s:%s' "$tags" "$ghcr" "${GITHUB_REF_NAME}"
-          fi
+          # 仅 tag 触发：产出 <版本> + latest + commit-sha
+          printf -v tags '%s:latest\n%s:%s\n%s:%s' \
+            "$ghcr" "$ghcr" "${GITHUB_REF_NAME}" "$ghcr" "$GITHUB_SHA"
           if [ -n "${DH_USER}" ]; then
-            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-              printf -v tags '%s\n%s/guicang-oms:%s\n%s/guicang-oms:latest\n%s/guicang-oms:%s' \
-                "$tags" "${DH_USER}" "${GITHUB_REF_NAME}" "${DH_USER}" "${DH_USER}" "${GITHUB_SHA}"
-            else
-              printf -v tags '%s\n%s/guicang-oms:latest\n%s/guicang-oms:%s' \
-                "$tags" "${DH_USER}" "${DH_USER}" "${GITHUB_SHA}"
-            fi
+            printf -v tags '%s\n%s/guicang-oms:%s\n%s/guicang-oms:latest\n%s/guicang-oms:%s' \
+              "$tags" "${DH_USER}" "${GITHUB_REF_NAME}" "${DH_USER}" "${DH_USER}" "${GITHUB_SHA}"
           fi
           {
             echo "tags<<_EOF_"
