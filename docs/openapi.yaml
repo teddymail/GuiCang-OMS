@@ -498,7 +498,7 @@ components:
     AdminToken:
       type: http
       scheme: bearer
-      description: 管理接口 Token（auth.admin_token 或登录会话 Token）；文件接口也可用后台签发的接入密钥 sk_xxx 并按 bucket×权限收窄
+      description: 后台管理接口 Token（auth.admin_token 或登录会话 Token）。文件接口不认此 Token，一律使用接入密钥 sk_xxx，并按 bucket×权限收窄
     Sig:
       type: apiKey
       in: query

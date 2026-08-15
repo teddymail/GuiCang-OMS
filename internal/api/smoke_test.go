@@ -116,10 +116,11 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login = %d: %s", rec.Code, rec.Body.String())
 	}
-	token := jsonBody(t, rec)["token"].(string)
+	m := jsonBody(t, rec)
+	appKey := m["app_key"].(string)
 
-	// direct upload
-	rec = serve(srv, http.MethodPut, "/api/v1/files/test/hello.txt", "hello world", token)
+	// direct upload (file APIs use the login-issued app_key, not the session token)
+	rec = serve(srv, http.MethodPut, "/api/v1/files/test/hello.txt", "hello world", appKey)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("put = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -127,12 +128,12 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 		t.Fatalf("size = %v", obj["size"])
 	}
 	// stat
-	rec = serve(srv, http.MethodGet, "/api/v1/meta/test/hello.txt", "", token)
+	rec = serve(srv, http.MethodGet, "/api/v1/meta/test/hello.txt", "", appKey)
 	if rec.Code != http.StatusOK || jsonBody(t, rec)["object"] == nil {
 		t.Fatalf("stat = %d", rec.Code)
 	}
 	// list (folder view)
-	rec = serve(srv, http.MethodGet, "/api/v1/buckets/test/files?folder=1", "", token)
+	rec = serve(srv, http.MethodGet, "/api/v1/buckets/test/files?folder=1", "", appKey)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list = %d", rec.Code)
 	}
@@ -140,7 +141,7 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 		t.Fatalf("items = %d", len(items))
 	}
 	// mint signed url then download through relay (host matches gateway)
-	rec = serve(srv, http.MethodGet, "/api/v1/url/test/hello.txt?download=1", "", token)
+	rec = serve(srv, http.MethodGet, "/api/v1/url/test/hello.txt?download=1", "", appKey)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mint = %d", rec.Code)
 	}
@@ -150,7 +151,7 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 		t.Fatalf("download = %d: %q", rec.Code, rec.Body.String())
 	}
 	// delete
-	rec = serve(srv, http.MethodDelete, "/api/v1/files/test/hello.txt", "", token)
+	rec = serve(srv, http.MethodDelete, "/api/v1/files/test/hello.txt", "", appKey)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete = %d", rec.Code)
 	}

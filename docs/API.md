@@ -51,6 +51,8 @@
 | 私密下载 | 网关签名 URL 的 `exp` + `sig` 查询参数 |
 
 > 未配置 `admin_password` 时，`admin_token` 同时作为登录密码。
+>
+> **文件接口只认接入密钥（`sk_xxx`）**：上传 / 下载 / 删除 / 列表等文件类接口传 admin_token 或登录会话 Token 一律返回 401。
 
 ### 2.3 请求/响应格式
 
@@ -168,6 +170,8 @@ curl -X POST -H "Authorization: Bearer sk_xxxx" \
 ### 4.1 直传（原始字节流，推荐服务端使用）
 
 `PUT /api/v1/files/{bucket}/{key}`
+
+> 文件接口鉴权用接入密钥：`TOKEN=sk_xxx`（后台「接入密钥」页签发），登录 Token 不适用。
 
 - 请求体：文件原始字节（`--data-binary @file`）
 - 请求头：

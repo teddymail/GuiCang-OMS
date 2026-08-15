@@ -52,7 +52,7 @@ func (m *mockGateway) handler() roundTripFunc {
 			if body["username"] != "admin" || body["password"] != "pw" {
 				return m.jsonResp(401, map[string]any{"error": "bad credentials"}), nil
 			}
-			return m.jsonResp(200, map[string]any{"token": "T123", "expires_at": "2030-01-01T00:00:00Z"}), nil
+			return m.jsonResp(200, map[string]any{"token": "T123", "app_key": "sk_test", "expires_at": "2030-01-01T00:00:00Z"}), nil
 
 		case req.Method == http.MethodGet && p == "/api/v1/buckets":
 			return m.jsonResp(200, map[string]any{"buckets": []map[string]any{{"name": "demo", "provider": "demo"}}}), nil
@@ -165,8 +165,8 @@ func TestLoginAndList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lr.Token != "T123" || c.Token != "T123" {
-		t.Fatalf("login token = %q (client %q)", lr.Token, c.Token)
+	if lr.Token != "T123" || lr.AppKey != "sk_test" || c.Token != "sk_test" || c.AdminToken != "T123" {
+		t.Fatalf("login token=%q app_key=%q (client token %q admin %q)", lr.Token, lr.AppKey, c.Token, c.AdminToken)
 	}
 	buckets, err := c.ListBuckets(ctx)
 	if err != nil || len(buckets) != 1 || buckets[0].Name != "demo" {

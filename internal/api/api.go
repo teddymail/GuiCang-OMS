@@ -72,24 +72,24 @@ func (s *Server) Handler() http.Handler {
 	// File management (admin token or scoped app key). Buckets are
 	// identified by their globally unique name; the provider is resolved
 	// internally, so upstream clients never see it.
-	mux.HandleFunc("GET /api/v1/buckets/{bucket}/files", s.guard(s.listFiles))
-	mux.HandleFunc("PUT /api/v1/files/{bucket}/{key...}", s.guard(s.uploadDirect))
-	mux.HandleFunc("POST /api/v1/files/{bucket}/{key...}", s.guard(s.uploadMultipart))
-	mux.HandleFunc("DELETE /api/v1/files/{bucket}/{key...}", s.guard(s.deleteFile))
-	mux.HandleFunc("GET /api/v1/meta/{bucket}/{key...}", s.guard(s.statFile))
-	mux.HandleFunc("GET /api/v1/relay/{bucket}/{key...}", s.guard(s.relayFile))
-	mux.HandleFunc("GET /api/v1/url/{bucket}/{key...}", s.guard(s.mintURL))
-	mux.HandleFunc("POST /api/v1/upload-tokens", s.guard(s.uploadToken))
-	mux.HandleFunc("PUT /api/v1/folders/{bucket}/{key...}", s.guard(s.createFolder))
-	mux.HandleFunc("POST /api/v1/ops/copy", s.guard(s.copyObject))
-	mux.HandleFunc("POST /api/v1/ops/move", s.guard(s.moveObject))
+	mux.HandleFunc("GET /api/v1/buckets/{bucket}/files", s.keyGuard(s.listFiles))
+	mux.HandleFunc("PUT /api/v1/files/{bucket}/{key...}", s.keyGuard(s.uploadDirect))
+	mux.HandleFunc("POST /api/v1/files/{bucket}/{key...}", s.keyGuard(s.uploadMultipart))
+	mux.HandleFunc("DELETE /api/v1/files/{bucket}/{key...}", s.keyGuard(s.deleteFile))
+	mux.HandleFunc("GET /api/v1/meta/{bucket}/{key...}", s.keyGuard(s.statFile))
+	mux.HandleFunc("GET /api/v1/relay/{bucket}/{key...}", s.keyGuard(s.relayFile))
+	mux.HandleFunc("GET /api/v1/url/{bucket}/{key...}", s.keyGuard(s.mintURL))
+	mux.HandleFunc("POST /api/v1/upload-tokens", s.keyGuard(s.uploadToken))
+	mux.HandleFunc("PUT /api/v1/folders/{bucket}/{key...}", s.keyGuard(s.createFolder))
+	mux.HandleFunc("POST /api/v1/ops/copy", s.keyGuard(s.copyObject))
+	mux.HandleFunc("POST /api/v1/ops/move", s.keyGuard(s.moveObject))
 
 	// Resumable multipart upload sessions (admin token or app key).
-	mux.HandleFunc("POST /api/v1/upload/sessions", s.guard(s.createSession))
-	mux.HandleFunc("GET /api/v1/upload/sessions/{id}", s.guard(s.getSession))
-	mux.HandleFunc("PUT /api/v1/upload/sessions/{id}/chunks/{index}", s.guard(s.uploadChunk))
-	mux.HandleFunc("POST /api/v1/upload/sessions/{id}/complete", s.guard(s.completeSession))
-	mux.HandleFunc("DELETE /api/v1/upload/sessions/{id}", s.guard(s.abortSession))
+	mux.HandleFunc("POST /api/v1/upload/sessions", s.keyGuard(s.createSession))
+	mux.HandleFunc("GET /api/v1/upload/sessions/{id}", s.keyGuard(s.getSession))
+	mux.HandleFunc("PUT /api/v1/upload/sessions/{id}/chunks/{index}", s.keyGuard(s.uploadChunk))
+	mux.HandleFunc("POST /api/v1/upload/sessions/{id}/complete", s.keyGuard(s.completeSession))
+	mux.HandleFunc("DELETE /api/v1/upload/sessions/{id}", s.keyGuard(s.abortSession))
 
 	// Private download: requires exp+sig query parameters minted by
 	// GET /api/v1/url. Issues a 302 to a short-lived provider URL.

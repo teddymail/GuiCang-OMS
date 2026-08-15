@@ -7,7 +7,7 @@
  *   composer require fileservice/sdk                # 发布到 packagist 后
  *
  * 用法：
- *   FS_BASE_URL=http://127.0.0.1:8080 FS_ADMIN_TOKEN=xxx FS_BUCKET=demo \
+ *   FS_BASE_URL=http://127.0.0.1:8080 FS_APP_KEY=sk_xxx FS_BUCKET=demo \
  *       php examples/php/upload.php ./some-file.bin
  */
 
@@ -23,7 +23,7 @@ if (is_file($autoload)) {
 use Fileservice\Client;
 
 $base    = getenv('FS_BASE_URL') ?: 'http://127.0.0.1:8080';
-$token   = getenv('FS_ADMIN_TOKEN') ?: 'change-me-admin-token';
+$token   = getenv('FS_APP_KEY') ?: 'change-me-app-key'; // 接入密钥 sk_xxx，文件接口唯一鉴权
 $bucket  = getenv('FS_BUCKET') ?: 'demo'; // 全局唯一 bucket 名，服务商内部解析
 $file    = $argv[1] ?? '';
 if ($file === '' || !is_file($file)) {
@@ -31,12 +31,6 @@ if ($file === '' || !is_file($file)) {
     exit(2);
 }
 
-$parts = explode('/', $bucket, 2);
-if (count($parts) !== 2) {
-    fwrite(STDERR, "FS_BUCKET must be set (全局唯一 bucket 名)\n");
-    exit(2);
-}
-[$provider, $bucketName] = $parts;
 $key = basename($file);
 
 $c = new Client($base, $token);

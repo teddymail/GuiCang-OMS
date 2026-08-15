@@ -3,7 +3,7 @@
 // 构建/运行：
 //
 //	cd examples/go/upload
-//	go run . -base http://127.0.0.1:8080 -token xxx -bucket demo -file ./some-file.bin
+//	go run . -base http://127.0.0.1:8080 -token sk_xxx -bucket demo -file ./some-file.bin
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 
 func main() {
 	base := flag.String("base", "http://127.0.0.1:8080", "gateway base URL")
-	token := flag.String("token", os.Getenv("FS_ADMIN_TOKEN"), "admin token")
+	token := flag.String("token", os.Getenv("FS_APP_KEY"), "接入密钥 sk_xxx，文件接口唯一鉴权")
 	bucket := flag.String("bucket", os.Getenv("FS_BUCKET"), "bucket (全局唯一), e.g. demo")
 	file := flag.String("file", "", "file to upload")
 	flag.Parse()

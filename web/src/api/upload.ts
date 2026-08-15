@@ -1,5 +1,5 @@
 // 分片上传客户端：会话式 + 断点续传。
-import { StorageType, api, CHUNK_SIZE, getToken, UploadSession, ObjectInfo } from "./client";
+import { StorageType, api, CHUNK_SIZE, getAppKey, UploadSession, ObjectInfo } from "./client";
 
 const SESSION_KEY = "fs_upload_sessions";
 
@@ -63,7 +63,7 @@ export async function uploadFile(task: UploadTask, onProgress: (pct: number) => 
     const blob = file.slice(i * CHUNK_SIZE, Math.min((i + 1) * CHUNK_SIZE, file.size));
     const res = await fetch(`/api/v1/upload/sessions/${sess.id}/chunks/${i}`, {
       method: "PUT",
-      headers: { Authorization: "Bearer " + getToken(), "Content-Type": "application/octet-stream" },
+      headers: { Authorization: "Bearer " + getAppKey(), "Content-Type": "application/octet-stream" },
       body: blob,
     });
     if (!res.ok) {

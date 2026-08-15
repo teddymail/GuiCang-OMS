@@ -72,7 +72,7 @@ curl http://127.0.0.1:8080/healthz
 完整的字段说明见 `configs/config.example.yaml`（带注释），这里只列关键点：
 
 - `auth.app_secret` 是下载链接的签名密钥，上线前必须改掉；
-- `auth.admin_username` / `auth.admin_password` 是后台登录账号；`auth.admin_token` 是管理接口的静态 Bearer Token，也是未配置密码时的登录回退；
+- `auth.admin_username` / `auth.admin_password` 是后台登录账号；`auth.admin_token` 是管理接口的静态 Bearer Token，也是未配置密码时的登录回退；**admin_token 只进管理接口，文件接口只认 `sk_xxx` 接入密钥**；
 - `auth.bind_ip: true` 后签名会绑定客户端 IP，适合防盗链；
 - provider 的密钥用环境变量注入，避免写进文件：`QINIU_ACCESS_KEY`、`QINIU_SECRET_KEY`、`ALIYUN_*`、`TENCENT_*`（规则是 `<服务商名大写，- 换 _>_ACCESS_KEY` 这种形式）。
 
@@ -87,10 +87,12 @@ curl http://127.0.0.1:8080/healthz
 
 | 层 | 机制 | 说明 |
 | --- | --- | --- |
-| 管理接口 | `Authorization: Bearer <admin_token>` | 静态 Token，常量时间比较 |
-| 后台登录 | `POST /api/v1/admin/login` | 用户名密码换会话 Token（有效期 `admin_session_ttl`） |
-| 接入密钥 | `Authorization: Bearer <sk_xxx>` | 后台签发的 App Key，绑定 服务商/bucket + 权限，供外部系统调用文件接口 |
+| 后台登录 | `POST /api/v1/admin/login` | 用户名密码换会话 Token（有效期 `admin_session_ttl`），**只用于管理后台**，文件接口一律不认 |
+| 管理接口 | `Authorization: Bearer <admin_token>` | 静态 Token（或登录会话 Token），仅管理接口使用，常量时间比较 |
+| 接入密钥 | `Authorization: Bearer <sk_xxx>` | **文件接口唯一鉴权方式**。后台签发的 App Key 绑定 bucket + 权限，供外部系统调用上传 / 下载 / 管理 |
 | 私密下载 | `exp` + `sig` 查询参数 | 网关对资源路径做 HMAC-SHA256 签名，过期 / 被篡改 / IP 不匹配（开了 `bind_ip`）都会拒绝 |
+
+> 一句话区分：**登录用户名密码 = 进后台管理页**；**接入密钥（`sk_xxx`）= 调文件接口**。上传、下载、删除、列表等文件类接口只认 `sk_xxx`，传登录 Token 会被直接 401 拒绝。后台管理页登录后拿到内置的管理密钥，同样走 `sk_xxx` 鉴权访问文件接口。
 
 签名逻辑在 `internal/auth/signer.go`：`sig = HMAC-SHA256(secret, "<resource>\n<exp>\n<clientIP>")`，其中 resource 是 `/api/v1/files/{provider}/{bucket}/{key}`。网关校验通过后，向云厂商换取有效期只有 `upstream_ttl` 的私有地址再 302 跳转，云厂商侧不暴露任何公网可访问的地址。
 
@@ -98,7 +100,7 @@ curl http://127.0.0.1:8080/healthz
 
 接口定义比较稳定，日常对接看 `docs/API.md`（每个接口的请求/响应示例），机器可读规范在 `docs/openapi.yaml`（可导入 Apifox / Postman）。
 
-统一约定：Base URL 是 `http://<host>:8080`；管理接口带 `Authorization: Bearer <admin_token>`；请求响应都是 JSON（上传除外），错误长这样 `{"error": "..."}`；**bucket 是系统内全局唯一的名称**（建议 `服务商-真实桶名`，如 `qiniu-agent-resume`），服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯；key 支持任意层级路径。
+统一约定：Base URL 是 `http://<host>:8080`；**管理接口**带 `Authorization: Bearer <admin_token>` 或登录会话 Token，**文件接口**一律带 `Authorization: Bearer <sk_xxx>` 接入密钥；请求响应都是 JSON（上传除外），错误长这样 `{"error": "..."}`；**bucket 是系统内全局唯一的名称**（建议 `服务商-真实桶名`，如 `qiniu-agent-resume`），服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯；key 支持任意层级路径。
 
 | 方法 | 路径 | 鉴权 | 用途 |
 | --- | --- | --- | --- |
@@ -108,21 +110,21 @@ curl http://127.0.0.1:8080/healthz
 | `GET` | `/api/v1/providers/{provider}/buckets` | admin | 拉取云厂商账号下的真实 bucket 列表 |
 | `GET` | `/api/v1/admin/config` | admin | 读取当前服务商 / bucket 配置 |
 | `PUT` | `/api/v1/admin/config` | admin | 原子替换并持久化配置 |
-| `GET` | `/api/v1/buckets/{bucket}/files` | admin / 读 | 文件 / 文件夹列表（前缀 + 分页） |
-| `PUT` / `POST` | `/api/v1/files/{bucket}/{key}` | admin / 写 | 直传（原始字节流 / multipart） |
-| `GET` | `/api/v1/meta/{bucket}/{key}` | admin / 读 | 元数据 |
-| `GET` | `/api/v1/url/{bucket}/{key}` | admin / 读 | 生成网关签名下载链接 |
+| `GET` | `/api/v1/buckets/{bucket}/files` | 接入密钥·读 | 文件 / 文件夹列表（前缀 + 分页） |
+| `PUT` / `POST` | `/api/v1/files/{bucket}/{key}` | 接入密钥·写 | 直传（原始字节流 / multipart） |
+| `GET` | `/api/v1/meta/{bucket}/{key}` | 接入密钥·读 | 元数据 |
+| `GET` | `/api/v1/url/{bucket}/{key}` | 接入密钥·读 | 生成网关签名下载链接 |
 | `GET` | `/api/v1/files/{bucket}/{key}` | 签名 | 私密下载（302 → 云厂商短时 URL） |
-| `GET` | `/api/v1/relay/{bucket}/{key}` | admin / 读 | 网关中转流式下载（支持 Range） |
-| `DELETE` | `/api/v1/files/{bucket}/{key}` | admin / 删 | 删除；key 以 `/` 结尾则递归删文件夹 |
-| `POST` | `/api/v1/upload-tokens` | admin / 写 | 生成云厂商直传凭证 |
-| `POST` | `/api/v1/upload/sessions` | admin / 写 | 创建分片上传会话 |
-| `GET` | `/api/v1/upload/sessions/{id}` | admin / 写 | 查询已传分片（续传进度） |
-| `PUT` | `/api/v1/upload/sessions/{id}/chunks/{index}` | admin / 写 | 上传分片 |
-| `POST` | `/api/v1/upload/sessions/{id}/complete` | admin / 写 | 合并分片写入云端 |
-| `DELETE` | `/api/v1/upload/sessions/{id}` | admin / 写 | 中止并清理会话 |
-| `PUT` | `/api/v1/folders/{bucket}/{key}` | admin / 写 | 创建空文件夹 |
-| `POST` | `/api/v1/ops/copy` / `/api/v1/ops/move` | admin / 管理 | 复制 / 移动（可跨 bucket） |
+| `GET` | `/api/v1/relay/{bucket}/{key}` | 接入密钥·读 | 网关中转流式下载（支持 Range） |
+| `DELETE` | `/api/v1/files/{bucket}/{key}` | 接入密钥·删 | 删除；key 以 `/` 结尾则递归删文件夹 |
+| `POST` | `/api/v1/upload-tokens` | 接入密钥·写 | 生成云厂商直传凭证 |
+| `POST` | `/api/v1/upload/sessions` | 接入密钥·写 | 创建分片上传会话 |
+| `GET` | `/api/v1/upload/sessions/{id}` | 接入密钥·写 | 查询已传分片（续传进度） |
+| `PUT` | `/api/v1/upload/sessions/{id}/chunks/{index}` | 接入密钥·写 | 上传分片 |
+| `POST` | `/api/v1/upload/sessions/{id}/complete` | 接入密钥·写 | 合并分片写入云端 |
+| `DELETE` | `/api/v1/upload/sessions/{id}` | 接入密钥·写 | 中止并清理会话 |
+| `PUT` | `/api/v1/folders/{bucket}/{key}` | 接入密钥·写 | 创建空文件夹 |
+| `POST` | `/api/v1/ops/copy` / `/api/v1/ops/move` | 接入密钥·管理 | 复制 / 移动（可跨 bucket） |
 | `GET` | `/api/v1/admin/keys` | admin | 接入密钥列表 |
 | `POST` | `/api/v1/admin/keys` | admin | 新建接入密钥（明文只返回一次） |
 | `PUT` | `/api/v1/admin/keys/{id}` | admin | 编辑密钥（改名 / 启停 / 改授权） |
@@ -132,7 +134,7 @@ curl http://127.0.0.1:8080/healthz
 
 ## 接入密钥（App Key）
 
-后台「接入密钥」页为外部系统签发受控密钥（`sk_xxx`），解决"别的系统怎么调用文件接口"的问题：外部系统不再需要拿到完整的 Admin Token，而是用
+文件接口的唯一鉴权方式就是接入密钥。后台「接入密钥」页为外部系统签发受控密钥（`sk_xxx`），解决"别的系统怎么调用文件接口"的问题：外部系统不需要拿到 Admin Token 或登录密码，而是用
 
 ```
 Authorization: Bearer sk_xxxxxxxx

@@ -114,6 +114,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	token := strconv.FormatInt(exp.Unix(), 10) + "." + sig[auth.SigQueryName]
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":      token,
+		"app_key":    auth.AdminAppKey(s.cfg.Auth.AppSecret),
 		"expires_at": exp.UTC().Format(time.RFC3339),
 	})
 }

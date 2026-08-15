@@ -15,3 +15,6 @@ web/node_modules/
 
 # 示例运行产物
 examples/go/upload/fileservice-example-upload
+
+# 浏览器 MCP 工具本地产物
+.playwright-mcp/

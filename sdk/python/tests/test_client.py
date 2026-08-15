@@ -96,7 +96,7 @@ class TestClient(unittest.TestCase):
         @gw.handle("POST", "http://127.0.0.1:8080/api/v1/admin/login")
         def login(req):
             assert json.loads(req.data) == {"username": "admin", "password": "pw"}
-            return gw.json(200, {"token": "T123", "expires_at": "2030-01-01T00:00:00Z"})
+            return gw.json(200, {"token": "T123", "app_key": "sk_test", "expires_at": "2030-01-01T00:00:00Z"})
 
         @gw.handle("GET", "http://127.0.0.1:8080/api/v1/buckets/demo/files")
         def list_files(req):
@@ -182,7 +182,9 @@ class TestClient(unittest.TestCase):
     def test_login(self):
         r = self.c.login("admin", "pw")
         self.assertEqual(r["token"], "T123")
-        self.assertEqual(self.c.token, "T123")
+        self.assertEqual(r["app_key"], "sk_test")
+        self.assertEqual(self.c.token, "sk_test")  # 文件接口用 app_key
+        self.assertEqual(self.c.admin_token, "T123")  # 管理接口用会话 Token
 
     def test_list(self):
         self.assertEqual(self.c.list_buckets()[0]["name"], "demo")

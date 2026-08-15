@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fileservice/internal/appkey"
+	"fileservice/internal/auth"
 )
 
 // maxJSONBody caps JSON request bodies (login, copy/move, sessions,
@@ -190,22 +191,32 @@ type principal struct {
 	key   *appkey.Key
 }
 
-// guard authenticates a request with either the admin credential or a
-// scoped app key and stores the principal in the request context. The
-// handler must still call requirePerm to enforce bucket permissions.
-func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
+// keyGuard authenticates file APIs with an app key only. Admin
+// credentials (login session token / admin_token) are deliberately NOT
+// accepted: uploads and file management are authorized exclusively by
+// 接入密钥, while the username/password login is for the admin console.
+//
+// The admin console uses the built-in key derived from the gateway
+// secret (auth.AdminAppKey), which behaves like the admin principal;
+// external systems use scoped keys created on the 「接入密钥」 page.
+func (s *Server) keyGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
+		if token == "" {
+			writeError(w, http.StatusUnauthorized, "missing app key")
+			return
+		}
 		p := principal{}
 		switch {
-		case s.validAdmin(r):
-			p.admin = true
+		case subtle.ConstantTimeCompare([]byte(token), []byte(auth.AdminAppKey(s.cfg.Auth.AppSecret))) == 1:
+			p.admin = true // admin console's built-in app key
 		case s.keys != nil:
-			if k, ok := s.keys.GetBySecret(bearerToken(r)); ok && k.Enabled {
+			if k, ok := s.keys.GetBySecret(token); ok && k.Enabled {
 				p.key = k
 			}
 		}
 		if !p.admin && p.key == nil {
-			writeError(w, http.StatusUnauthorized, "invalid or missing admin token or app key")
+			writeError(w, http.StatusUnauthorized, "invalid or missing app key")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))

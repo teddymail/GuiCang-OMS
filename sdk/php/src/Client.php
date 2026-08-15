@@ -11,30 +11,41 @@ namespace Fileservice;
  * 云厂商直传凭证、文件管理（列目录/统计/删除/复制/移动/建文件夹）。
  *
  * 用法：
- *   $c = new \Fileservice\Client('http://127.0.0.1:8080', 'your-admin-token');
+ *   $c = new \Fileservice\Client('http://127.0.0.1:8080', 'sk_your-app-key'); // 接入密钥，文件接口唯一鉴权方式
  *   $c->upload('qiniu-agent-resume', 'a/b.png', '/path/b.png');
  *   $url = $c->mintUrl('qiniu-agent-resume', 'a/b.png')['url'];
+ *
+ * 管理接口（配置/接入密钥管理）用第二个参数传登录会话或 admin_token，
+ * 或调用 login() 后自动写入；登录会话 Token 不能用于文件接口。
  */
 class Client
 {
     private string $baseUrl;
-    private ?string $token;
+    private ?string $token;       // 接入密钥 sk_xxx，文件接口使用
+    private ?string $adminToken;  // 登录会话 / admin_token，仅管理接口使用
     private float $timeout;
 
     /** 默认分片大小：8 MiB，与网关默认一致（允许 1 MiB ~ 512 MiB）。 */
     public const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
 
-    public function __construct(string $baseUrl, ?string $token = null, float $timeout = 60.0)
+    public function __construct(string $baseUrl, ?string $token = null, ?string $adminToken = null, float $timeout = 60.0)
     {
         $this->baseUrl = rtrim($baseUrl, '/');
         $this->token = $token;
+        $this->adminToken = $adminToken;
         $this->timeout = $timeout;
     }
 
-    /** 设置管理令牌。 */
+    /** 设置接入密钥（sk_xxx），文件接口（上传/下载/管理）使用。 */
     public function setToken(string $token): void
     {
         $this->token = $token;
+    }
+
+    /** 设置管理接口令牌（登录会话 Token 或 admin_token）。 */
+    public function setAdminToken(string $token): void
+    {
+        $this->adminToken = $token;
     }
 
     // ---------- 底层请求 ----------
@@ -45,12 +56,25 @@ class Client
      * @param mixed $body   数组时自动 JSON 编码；字符串时按原始字节发送
      * @return mixed 解析后的响应（数组/字符串/null）
      */
+    /** 管理接口判断：/api/v1/buckets（列表）是管理接口，
+     *  但 /api/v1/buckets/{bucket}/files 是文件接口，只认接入密钥。 */
+    private static function isAdminPath(string $path): bool
+    {
+        return strpos($path, '/api/v1/admin/') === 0
+            || strpos($path, '/api/v1/providers/') === 0
+            || $path === '/api/v1/buckets';
+    }
+
     private function request(string $method, string $path, $body = null, string $contentType = ''): mixed
     {
         $url = $this->baseUrl . $path;
         $headers = [];
-        if ($this->token !== null && $this->token !== '') {
-            $headers[] = 'Authorization: Bearer ' . $this->token;
+        $cred = $this->token;
+        if (self::isAdminPath($path) && $this->adminToken !== null && $this->adminToken !== '') {
+            $cred = $this->adminToken;
+        }
+        if ($cred !== null && $cred !== '') {
+            $headers[] = 'Authorization: Bearer ' . $cred;
         }
         $payload = $body;
         if (is_array($body)) {
@@ -120,14 +144,18 @@ class Client
 
     // ---------- 鉴权与配置 ----------
 
-    /** 用户名密码登录，自动写入 token。 */
+    /** 用户名密码登录。登录返回两个凭证并分别写入：
+     *  token = app_key（文件接口），adminToken = 会话 Token（管理接口）。 */
     public function login(string $username, string $password): array
     {
         $res = $this->request('POST', '/api/v1/admin/login', [
             'username' => $username,
             'password' => $password,
         ]);
-        $this->token = $res['token'] ?? null;
+        if (is_array($res)) {
+            $this->token = $res['app_key'] ?? $this->token;
+            $this->adminToken = $res['token'] ?? $this->adminToken;
+        }
         return is_array($res) ? $res : [];
     }
 

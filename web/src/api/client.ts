@@ -1,5 +1,9 @@
-// 与网关 REST API 对齐的类型化客户端。所有请求自动携带 Admin Token。
+// 与网关 REST API 对齐的类型化客户端。
+// 两套凭证分开管理:
+// - 接入密钥 app_key(sk_xxx):文件接口(上传/下载/管理)只认它;
+// - 登录会话 token:仅用于 /api/v1/buckets、/admin/* 等后台管理接口。
 const TOKEN_KEY = "fs_admin_token";
+const APP_KEY_KEY = "fs_admin_app_key";
 const USERNAME_KEY = "fs_admin_username";
 export const CHUNK_SIZE = 8 * 1024 * 1024;
 
@@ -19,8 +23,15 @@ export function getToken(): string {
 export function setToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token);
 }
+export function getAppKey(): string {
+  return localStorage.getItem(APP_KEY_KEY) || "";
+}
+export function setAppKey(appKey: string) {
+  localStorage.setItem(APP_KEY_KEY, appKey);
+}
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(APP_KEY_KEY);
   localStorage.removeItem(USERNAME_KEY);
 }
 export function getUsername(): string {
@@ -29,7 +40,7 @@ export function getUsername(): string {
 
 export class AuthError extends Error {
   constructor() {
-    super("Admin Token 无效或已过期");
+    super("凭证无效或已过期，请重新登录");
     this.name = "AuthError";
   }
 }
@@ -132,13 +143,15 @@ interface RequestOptions {
   headers?: Record<string, string>;
   rawBody?: BodyInit;
   auth?: boolean;
+  // admin=true 时携带登录会话 token(管理接口);默认携带接入密钥(文件接口)。
+  admin?: boolean;
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { ...opts.headers };
-  const token = getToken();
-  if (opts.auth !== false && token) {
-    headers["Authorization"] = "Bearer " + token;
+  const cred = opts.admin ? getToken() : getAppKey();
+  if (opts.auth !== false && cred) {
+    headers["Authorization"] = "Bearer " + cred;
   }
   let body: BodyInit | undefined;
   if (opts.rawBody !== undefined) {
@@ -173,14 +186,18 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
 
 export interface LoginResult {
   token: string;
+  app_key: string;
   expires_at: string;
 }
 
 // login exchanges the admin username/password for a time-limited session
-// token. It does not carry an Authorization header itself.
+// token plus the admin console's built-in app key. The session token is
+// only for 管理接口; 文件接口一律使用 app_key(sk_xxx) 鉴权。
 export async function login(username: string, password: string): Promise<LoginResult> {
   const result = await api<LoginResult>("/admin/login", { method: "POST", body: { username, password }, auth: false });
   localStorage.setItem(USERNAME_KEY, username);
+  setToken(result.token);
+  setAppKey(result.app_key);
   return result;
 }
 
@@ -206,14 +223,14 @@ export async function mintURL(
 }
 
 export async function listBuckets(): Promise<Bucket[]> {
-  const data = await api<{ buckets: Bucket[] }>("/buckets");
+  const data = await api<{ buckets: Bucket[] }>("/buckets", { admin: true });
   return data.buckets || [];
 }
 
 // listProviderBuckets enumerates the buckets on a provider account
 // (qiniu/aliyun/tencent). Providers without this capability return 501.
 export async function listProviderBuckets(provider: string): Promise<BucketInfo[]> {
-  const data = await api<{ buckets: BucketInfo[] }>(`/providers/${encodeURIComponent(provider)}/buckets`);
+  const data = await api<{ buckets: BucketInfo[] }>(`/providers/${encodeURIComponent(provider)}/buckets`, { admin: true });
   return data.buckets || [];
 }
 
@@ -235,11 +252,11 @@ export async function moveObject(src: ObjectRef, dst: ObjectRef): Promise<{ move
 }
 
 export async function getSystemConfig(): Promise<SystemConfig> {
-  return api<SystemConfig>("/admin/config");
+  return api<SystemConfig>("/admin/config", { admin: true });
 }
 
 export async function saveSystemConfig(dc: SystemConfig): Promise<SystemConfig> {
-  return api<SystemConfig>("/admin/config", { method: "PUT", body: dc });
+  return api<SystemConfig>("/admin/config", { method: "PUT", body: dc, admin: true });
 }
 
 // ---- 接入密钥（App Key）----
@@ -282,19 +299,19 @@ export interface AppKeyCreateResult {
 }
 
 export async function listAppKeys(): Promise<AppKey[]> {
-  const data = await api<{ keys: AppKey[] }>("/admin/keys");
+  const data = await api<{ keys: AppKey[] }>("/admin/keys", { admin: true });
   return data.keys || [];
 }
 
 export async function createAppKey(input: AppKeyInput): Promise<AppKeyCreateResult> {
-  return api<AppKeyCreateResult>("/admin/keys", { method: "POST", body: input });
+  return api<AppKeyCreateResult>("/admin/keys", { method: "POST", body: input, admin: true });
 }
 
 export async function updateAppKey(id: string, input: AppKeyInput): Promise<AppKey> {
-  const data = await api<{ key: AppKey }>(`/admin/keys/${encodeURIComponent(id)}`, { method: "PUT", body: input });
+  const data = await api<{ key: AppKey }>(`/admin/keys/${encodeURIComponent(id)}`, { method: "PUT", body: input, admin: true });
   return data.key;
 }
 
 export async function deleteAppKey(id: string): Promise<void> {
-  await api(`/admin/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await api(`/admin/keys/${encodeURIComponent(id)}`, { method: "DELETE", admin: true });
 }

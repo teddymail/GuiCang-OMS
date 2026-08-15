@@ -4,9 +4,12 @@
 
 用法：
     from fileservice import Client
-    c = Client(base_url="http://127.0.0.1:8080", token="sk_your-app-key"  # 或 admin token)
+    c = Client(base_url="http://127.0.0.1:8080", token="sk_your-app-key")  # 接入密钥，文件接口唯一鉴权方式
     c.upload("qiniu-agent-resume", "a/b.png", "b.png")
     url = c.mint_url("qiniu-agent-resume", "a/b.png")["url"]
+
+管理接口（配置/接入密钥管理）需要登录会话或 admin_token，用 admin_token 参数传入，
+或调用 login() 后自动写入。登录产生的会话 Token 不能用于文件接口。
 
 bucket 参数是系统内全局唯一的名称（建议格式：服务商-真实桶名），
 服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯。
@@ -31,10 +34,12 @@ class Client:
         self,
         base_url: str = "http://127.0.0.1:8080",
         token: Optional[str] = None,
+        admin_token: Optional[str] = None,
         timeout: float = 60.0,
     ):
         self.base_url = base_url.rstrip("/")
-        self.token = token
+        self.token = token  # 接入密钥 sk_xxx，文件接口使用
+        self.admin_token = admin_token  # 登录会话 / admin_token，仅管理接口使用
         self.timeout = timeout
 
     # ---------- 底层请求 ----------
@@ -51,8 +56,11 @@ class Client:
         url = self.base_url + path
         body = None
         hdrs = dict(headers or {})
-        if self.token:
-            hdrs.setdefault("Authorization", "Bearer " + self.token)
+        cred = self.token
+        if self._is_admin_path(path) and self.admin_token:
+            cred = self.admin_token
+        if cred:
+            hdrs.setdefault("Authorization", "Bearer " + cred)
         if data is not None and not raw:
             body = json.dumps(data).encode("utf-8")
             hdrs.setdefault("Content-Type", "application/json")
@@ -78,10 +86,22 @@ class Client:
 
     # ---------- 鉴权 ----------
 
+    @staticmethod
+    def _is_admin_path(path: str) -> bool:
+        """管理接口判断：/api/v1/buckets（列表）是管理接口，
+        但 /api/v1/buckets/{bucket}/files 是文件接口，只认接入密钥。"""
+        return (
+            path.startswith("/api/v1/admin/")
+            or path.startswith("/api/v1/providers/")
+            or path == "/api/v1/buckets"
+        )
+
     def login(self, username: str, password: str) -> Dict[str, Any]:
-        """用户名密码登录，返回 {token, expires_at}，并写入 self.token。"""
+        """用户名密码登录。返回 {token, app_key, expires_at} 并写入：
+        self.token = app_key（文件接口），self.admin_token = 会话 Token（管理接口）。"""
         res = self._request("POST", "/api/v1/admin/login", data={"username": username, "password": password})
-        self.token = res["token"]
+        self.token = res.get("app_key") or self.token
+        self.admin_token = res.get("token") or self.admin_token
         return res
 
     # ---------- 配置与 Bucket ----------

@@ -100,11 +100,11 @@ func TestAppKeyScopedAccess(t *testing.T) {
 		t.Fatalf("admin keys with app key status = %d, want 401", resp.StatusCode)
 	}
 
-	// 5. Admin token still has full access.
-	resp = do(t, adminReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/hello.txt", nil))
+	// 5. The admin console's built-in app key still has full access (登录凭证已不用于文件接口).
+	resp = do(t, keyReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/hello.txt", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("admin delete status = %d, want 200", resp.StatusCode)
+		t.Fatalf("built-in app key delete status = %d, want 200", resp.StatusCode)
 	}
 }
 
@@ -113,7 +113,7 @@ func TestAppKeyDeletePermAndDisable(t *testing.T) {
 	secret := createTestKey(t, ts, "deleter", []string{appkey.PermRead, appkey.PermDelete})
 
 	// Upload with admin, then delete with the key.
-	resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/bye.txt", strings.NewReader("x")))
+	resp := do(t, keyReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/bye.txt", strings.NewReader("x")))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload status = %d", resp.StatusCode)
@@ -151,5 +151,52 @@ func TestAppKeyDeletePermAndDisable(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("disabled key status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestFileAPIsRejectAdminCredentials(t *testing.T) {
+	// 文件接口只认接入密钥（sk_xxx）。后台登录的 session token 与
+	// 静态 admin_token 都不能用于文件上传/管理。
+	ts, srv := newTestServer(t)
+
+	// 静态 admin_token 被拒绝。
+	resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/blocked.txt", strings.NewReader("x")))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("static admin token upload status = %d, want 401", resp.StatusCode)
+	}
+
+	// 登录返回的 session token 同样被拒绝。
+	body, _ := json.Marshal(map[string]string{"username": testUser, "password": testPass})
+	resp = do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/admin/login", strings.NewReader(string(body))))
+	var out struct {
+		Token   string `json:"token"`
+		AppKey  string `json:"app_key"`
+		Expires string `json:"expires_at"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || out.Token == "" || out.AppKey == "" {
+		t.Fatalf("login: status %d token=%q app_key=%q", resp.StatusCode, out.Token, out.AppKey)
+	}
+	if !strings.HasPrefix(out.AppKey, "sk_") {
+		t.Fatalf("app_key = %q, want sk_ prefix", out.AppKey)
+	}
+	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files", nil, out.Token))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("session token list status = %d, want 401", resp.StatusCode)
+	}
+
+	// 登录下发的 app_key 走文件接口畅通。
+	resp = do(t, bearerReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/blocked.txt", strings.NewReader("x"), out.AppKey))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login app_key upload status = %d, want 200", resp.StatusCode)
+	}
+
+	// 登录接口本身不要求鉴权，签发的 session token 只能进管理接口。
+	if srv == nil {
+		t.Fatal("srv is nil")
 	}
 }

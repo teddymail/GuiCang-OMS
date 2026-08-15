@@ -4,6 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fileservice/internal/appkey"
+	"fileservice/internal/auth"
+	"fileservice/internal/config"
+	"fileservice/internal/provider"
+	"fileservice/internal/provider/memory"
+	"fileservice/internal/upload"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,12 +19,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"fileservice/internal/appkey"
-	"fileservice/internal/config"
-	"fileservice/internal/provider"
-	"fileservice/internal/provider/memory"
-	"fileservice/internal/upload"
 )
 
 const (
@@ -27,6 +27,10 @@ const (
 	testUser   = "admin"
 	testPass   = "test-admin-pass"
 )
+
+// testAppKey is the admin console's built-in app key derived from
+// testSecret; file APIs accept only app keys, never the admin token.
+var testAppKey = auth.AdminAppKey(testSecret)
 
 func newTestServer(t *testing.T) (*httptest.Server, *Server) {
 	t.Helper()
@@ -71,6 +75,18 @@ func adminReq(t *testing.T, method, url string, body io.Reader) *http.Request {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+testAdmin)
+	return req
+}
+
+// keyReq authenticates like adminReq but with the admin console's
+// built-in app key, which is what file APIs accept now (登录凭证不再用于文件接口)。
+func keyReq(t *testing.T, method, url string, body io.Reader) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+testAppKey)
 	return req
 }
 
@@ -131,14 +147,14 @@ func TestFileLifecycle(t *testing.T) {
 	ts, _ := newTestServer(t)
 
 	// Upload.
-	resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/hello.txt", strings.NewReader("hello world")))
+	resp := do(t, keyReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/hello.txt", strings.NewReader("hello world")))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload: want 200, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	// Stat.
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/hello.txt", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/hello.txt", nil))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("stat: want 200, got %d", resp.StatusCode)
 	}
@@ -157,7 +173,7 @@ func TestFileLifecycle(t *testing.T) {
 	}
 
 	// List.
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files", nil))
 	var list struct {
 		Items []provider.ObjectInfo `json:"items"`
 	}
@@ -170,7 +186,7 @@ func TestFileLifecycle(t *testing.T) {
 	}
 
 	// Mint a signed URL, then follow it to the provider redirect.
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/url/test/hello.txt", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/url/test/hello.txt", nil))
 	var minted struct {
 		URL string `json:"url"`
 	}
@@ -208,12 +224,12 @@ func TestFileLifecycle(t *testing.T) {
 	}
 
 	// Delete, then stat must 404.
-	resp = do(t, adminReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/hello.txt", nil))
+	resp = do(t, keyReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/hello.txt", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete: want 200, got %d", resp.StatusCode)
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/hello.txt", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/hello.txt", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("stat after delete: want 404, got %d", resp.StatusCode)
@@ -237,7 +253,7 @@ func TestChunkedUploadWithResume(t *testing.T) {
 			body["session_id"] = sessionID
 		}
 		data, _ := json.Marshal(body)
-		resp := do(t, adminReq(t, http.MethodPost, base, bytes.NewReader(data)))
+		resp := do(t, keyReq(t, http.MethodPost, base, bytes.NewReader(data)))
 		var out map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		resp.Body.Close()
@@ -252,7 +268,7 @@ func TestChunkedUploadWithResume(t *testing.T) {
 
 	// Upload two chunks.
 	for _, idx := range []int{0, 1} {
-		resp := do(t, adminReq(t, http.MethodPut, base+"/"+id+"/chunks/"+strconv.Itoa(idx), strings.NewReader(strings.Repeat("x", int(chunkSize)))))
+		resp := do(t, keyReq(t, http.MethodPut, base+"/"+id+"/chunks/"+strconv.Itoa(idx), strings.NewReader(strings.Repeat("x", int(chunkSize)))))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("chunk %d: want 200, got %d", idx, resp.StatusCode)
 		}
@@ -260,7 +276,7 @@ func TestChunkedUploadWithResume(t *testing.T) {
 	}
 
 	// Status shows progress (resume point).
-	resp = do(t, adminReq(t, http.MethodGet, base+"/"+id, nil))
+	resp = do(t, keyReq(t, http.MethodGet, base+"/"+id, nil))
 	var status struct {
 		Uploaded []upload.Part `json:"uploaded"`
 		Missing  []int         `json:"missing"`
@@ -274,7 +290,7 @@ func TestChunkedUploadWithResume(t *testing.T) {
 	}
 
 	// Completing early conflicts.
-	resp = do(t, adminReq(t, http.MethodPost, base+"/"+id+"/complete", nil))
+	resp = do(t, keyReq(t, http.MethodPost, base+"/"+id+"/complete", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("early complete: want 409, got %d", resp.StatusCode)
@@ -290,12 +306,12 @@ func TestChunkedUploadWithResume(t *testing.T) {
 	}
 
 	// Upload the last chunk and complete.
-	resp = do(t, adminReq(t, http.MethodPut, base+"/"+id+"/chunks/2", strings.NewReader(strings.Repeat("y", int(chunkSize/2)))))
+	resp = do(t, keyReq(t, http.MethodPut, base+"/"+id+"/chunks/2", strings.NewReader(strings.Repeat("y", int(chunkSize/2)))))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("chunk 2: want 200, got %d", resp.StatusCode)
 	}
-	resp = do(t, adminReq(t, http.MethodPost, base+"/"+id+"/complete", nil))
+	resp = do(t, keyReq(t, http.MethodPost, base+"/"+id+"/complete", nil))
 	var done struct {
 		Object struct {
 			Key  string `json:"key"`
@@ -314,7 +330,7 @@ func TestChunkedUploadWithResume(t *testing.T) {
 	}
 
 	// Relay reads it back through the gateway.
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/relay/test/big.bin", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/relay/test/big.bin", nil))
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || int64(len(body)) != totalSize {
@@ -325,7 +341,7 @@ func TestChunkedUploadWithResume(t *testing.T) {
 func TestUploadToken(t *testing.T) {
 	ts, _ := newTestServer(t)
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/upload-tokens", strings.NewReader(`{"bucket":"test","key":"uploads/a.txt","expires_seconds":600}`))
-	req.Header.Set("Authorization", "Bearer "+testAdmin)
+	req.Header.Set("Authorization", "Bearer "+testAppKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp := do(t, req)
 	defer resp.Body.Close()
@@ -381,7 +397,7 @@ func TestRelayDownloadAttachmentAndRange(t *testing.T) {
 	}
 
 	// Mint a download URL (download=1) and follow the signed link.
-	resp := do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/url/self/a.txt?download=1", nil))
+	resp := do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/url/self/a.txt?download=1", nil))
 	var minted struct {
 		URL string `json:"url"`
 	}
@@ -462,7 +478,7 @@ func TestMintURLChineseKey(t *testing.T) {
 
 	// Mint via the API; the key segment is percent-encoded once.
 	encKey := "qiniu%E6%B5%8B%E8%AF%95/photo.jpeg"
-	resp := do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/url/self/"+encKey, nil))
+	resp := do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/url/self/"+encKey, nil))
 	var minted struct {
 		URL string `json:"url"`
 	}
@@ -527,7 +543,7 @@ func TestDownloadAttnameSignedUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp := do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/url/test/a.txt?download=1", nil))
+	resp := do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/url/test/a.txt?download=1", nil))
 	var minted struct {
 		URL string `json:"url"`
 	}
@@ -630,7 +646,7 @@ func TestSessionStorageTypePropagation(t *testing.T) {
 
 	body := strings.NewReader(`{"bucket":"test","key":"dir/archive.bin","total_size":5,"chunk_size":1048576,"mime_type":"application/octet-stream","storage_type":"archive"}`)
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/upload/sessions", body)
-	req.Header.Set("Authorization", "Bearer "+testAdmin)
+	req.Header.Set("Authorization", "Bearer "+testAppKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp := do(t, req)
 	var created struct {
@@ -646,7 +662,7 @@ func TestSessionStorageTypePropagation(t *testing.T) {
 	}
 
 	req, _ = http.NewRequest(http.MethodPut, ts.URL+"/api/v1/upload/sessions/"+created.ID+"/chunks/0", strings.NewReader("hello"))
-	req.Header.Set("Authorization", "Bearer "+testAdmin)
+	req.Header.Set("Authorization", "Bearer "+testAppKey)
 	resp = do(t, req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -654,7 +670,7 @@ func TestSessionStorageTypePropagation(t *testing.T) {
 	}
 
 	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/v1/upload/sessions/"+created.ID+"/complete", nil)
-	req.Header.Set("Authorization", "Bearer "+testAdmin)
+	req.Header.Set("Authorization", "Bearer "+testAppKey)
 	resp = do(t, req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -901,7 +917,7 @@ func TestFolderViewAndDelete(t *testing.T) {
 	ts, _ := newTestServer(t)
 	put := func(key, body string) {
 		t.Helper()
-		resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/"+key, strings.NewReader(body)))
+		resp := do(t, keyReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/"+key, strings.NewReader(body)))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("put %s: want 200, got %d", key, resp.StatusCode)
@@ -913,7 +929,7 @@ func TestFolderViewAndDelete(t *testing.T) {
 	put("a/b/", "")
 
 	// Folder view at root: one folder "a/", one file "e.txt".
-	resp := do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1", nil))
+	resp := do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1", nil))
 	var list struct {
 		Items []provider.ObjectInfo `json:"items"`
 	}
@@ -926,7 +942,7 @@ func TestFolderViewAndDelete(t *testing.T) {
 	}
 
 	// Enter folder a/: one folder "a/b/", one file "a/d.txt".
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1&prefix=a/", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1&prefix=a/", nil))
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		t.Fatal(err)
 	}
@@ -936,7 +952,7 @@ func TestFolderViewAndDelete(t *testing.T) {
 	}
 
 	// Flat listing still returns every object.
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?prefix=a/", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?prefix=a/", nil))
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		t.Fatal(err)
 	}
@@ -947,7 +963,7 @@ func TestFolderViewAndDelete(t *testing.T) {
 
 	// Deleting the folder removes every object under it, including the
 	// synthetic directory entry.
-	resp = do(t, adminReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/a/", nil))
+	resp = do(t, keyReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/a/", nil))
 	var del struct {
 		Objects int `json:"objects"`
 	}
@@ -958,7 +974,7 @@ func TestFolderViewAndDelete(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || del.Objects != 3 {
 		t.Fatalf("folder delete: status %d objects %d", resp.StatusCode, del.Objects)
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1", nil))
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		t.Fatal(err)
 	}
@@ -972,7 +988,7 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 	ts, _ := newTestServer(t)
 	put := func(key, body string) {
 		t.Helper()
-		resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/"+key, strings.NewReader(body)))
+		resp := do(t, keyReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/"+key, strings.NewReader(body)))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("put %s: want 200, got %d", key, resp.StatusCode)
@@ -982,7 +998,7 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 	put("docs/guide/start.md", "start")
 
 	// Create a folder marker.
-	resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/folders/test/archive/", nil))
+	resp := do(t, keyReq(t, http.MethodPut, ts.URL+"/api/v1/folders/test/archive/", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create folder: want 200, got %d", resp.StatusCode)
@@ -993,7 +1009,7 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 			Size int64  `json:"size"`
 		} `json:"object"`
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/archive/", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/archive/", nil))
 	if err := json.NewDecoder(resp.Body).Decode(&stat); err != nil {
 		t.Fatal(err)
 	}
@@ -1004,12 +1020,12 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 
 	// Copy a single file.
 	body := []byte(`{"src":{"bucket":"test","key":"docs/readme.md"},"dst":{"bucket":"test","key":"archive/readme-copy.md"}}`)
-	resp = do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/ops/copy", bytes.NewReader(body)))
+	resp = do(t, keyReq(t, http.MethodPost, ts.URL+"/api/v1/ops/copy", bytes.NewReader(body)))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("copy file: want 200, got %d", resp.StatusCode)
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/relay/test/archive/readme-copy.md", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/relay/test/archive/readme-copy.md", nil))
 	relayed, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || string(relayed) != "readme" {
@@ -1018,12 +1034,12 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 
 	// Rename = move to a new key in the same bucket.
 	body = []byte(`{"src":{"bucket":"test","key":"docs/readme.md"},"dst":{"bucket":"test","key":"docs/readme-renamed.md"}}`)
-	resp = do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/ops/move", bytes.NewReader(body)))
+	resp = do(t, keyReq(t, http.MethodPost, ts.URL+"/api/v1/ops/move", bytes.NewReader(body)))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("rename: want 200, got %d", resp.StatusCode)
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/docs/readme.md", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/docs/readme.md", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("old key after rename: want 404, got %d", resp.StatusCode)
@@ -1031,12 +1047,12 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 
 	// Moving a folder relocates every object under it.
 	body = []byte(`{"src":{"bucket":"test","key":"docs/"},"dst":{"bucket":"test","key":"archive/docs/"}}`)
-	resp = do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/ops/move", bytes.NewReader(body)))
+	resp = do(t, keyReq(t, http.MethodPost, ts.URL+"/api/v1/ops/move", bytes.NewReader(body)))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("move folder: want 200, got %d", resp.StatusCode)
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1&prefix=archive/", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?folder=1&prefix=archive/", nil))
 	var list struct {
 		Items []provider.ObjectInfo `json:"items"`
 	}
@@ -1047,7 +1063,7 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 	if len(list.Items) != 2 || list.Items[0].Key != "archive/docs/" || list.Items[1].Key != "archive/readme-copy.md" {
 		t.Fatalf("after folder move: %+v", list.Items)
 	}
-	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/docs/guide/start.md", nil))
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/meta/test/docs/guide/start.md", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("old folder content after move: want 404, got %d", resp.StatusCode)
@@ -1055,7 +1071,7 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 
 	// Copying to an existing destination conflicts.
 	body = []byte(`{"src":{"bucket":"test","key":"archive/readme-copy.md"},"dst":{"bucket":"test","key":"archive/docs/guide/start.md"}}`)
-	resp = do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/ops/copy", bytes.NewReader(body)))
+	resp = do(t, keyReq(t, http.MethodPost, ts.URL+"/api/v1/ops/copy", bytes.NewReader(body)))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("copy onto existing: want 409, got %d", resp.StatusCode)
@@ -1063,7 +1079,7 @@ func TestFolderCreateCopyMoveRename(t *testing.T) {
 
 	// Moving a folder into itself is rejected up front.
 	body = []byte(`{"src":{"bucket":"test","key":"archive/docs/"},"dst":{"bucket":"test","key":"archive/docs/inner/"}}`)
-	resp = do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/ops/move", bytes.NewReader(body)))
+	resp = do(t, keyReq(t, http.MethodPost, ts.URL+"/api/v1/ops/move", bytes.NewReader(body)))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("move into self: want 400, got %d", resp.StatusCode)

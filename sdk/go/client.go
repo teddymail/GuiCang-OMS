@@ -6,8 +6,10 @@
 // 快速开始：
 //
 //	c := fileservice.New("http://127.0.0.1:8080")
-//	c.SetToken("sk_your-app-key") // 或用 SetToken(adminToken)
+//	c.SetToken("sk_your-app-key") // 接入密钥，文件接口唯一鉴权方式
 //	obj, err := c.UploadDirect(ctx, "qiniu-agent-resume", "a/b.png", "b.png", fileservice.UploadOptions{})
+//
+// 管理接口（配置/接入密钥管理）用 SetAdminToken 设置登录会话或 admin_token。
 //
 // bucket 参数是系统内全局唯一的名称（建议格式：服务商-真实桶名），
 // 服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯。
@@ -99,8 +101,10 @@ func ParseRef(s string) (Ref, error) {
 }
 
 // LoginResponse 是 POST /api/v1/admin/login 的返回。
+// Token 是登录会话令牌（仅管理接口）；AppKey 是内置管理密钥（文件接口）。
 type LoginResponse struct {
 	Token     string    `json:"token"`
+	AppKey    string    `json:"app_key"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -190,11 +194,14 @@ type ListFilesOptions struct {
 // ---------- 客户端 ----------
 
 // Client 是 FileService 网关的 HTTP 客户端。零值不可用，请用 New 创建。
+// Token 保存接入密钥（sk_xxx），文件接口使用；AdminToken 保存登录会话
+// 或 admin_token，仅管理接口使用。两者独立，互不通用。
 type Client struct {
-	BaseURL   string
-	Token     string
-	HTTP      *http.Client
-	UserAgent string
+	BaseURL    string
+	Token      string
+	AdminToken string
+	HTTP       *http.Client
+	UserAgent  string
 }
 
 // New 创建一个客户端。baseURL 例如 "http://127.0.0.1:8080"。
@@ -206,21 +213,34 @@ func New(baseURL string) *Client {
 	}
 }
 
-// SetToken 设置管理令牌。
+// SetToken 设置接入密钥（sk_xxx），文件接口（上传/下载/管理）使用。
 func (c *Client) SetToken(token string) { c.Token = token }
 
-// SetAdminToken 是 SetToken 的别名，语义更明确。
-func (c *Client) SetAdminToken(token string) { c.Token = token }
+// SetAdminToken 设置管理接口令牌（登录会话 Token 或 admin_token）。
+func (c *Client) SetAdminToken(token string) { c.AdminToken = token }
 
 // ---------- 底层请求 ----------
+
+// isAdminPath 报告 apiPath 是否属于管理接口（需要 AdminToken）。
+// /api/v1/buckets（列表）是管理接口，但 /api/v1/buckets/{bucket}/files
+// 是文件接口，只认接入密钥。
+func isAdminPath(apiPath string) bool {
+	return strings.HasPrefix(apiPath, "/api/v1/admin/") ||
+		strings.HasPrefix(apiPath, "/api/v1/providers/") ||
+		apiPath == "/api/v1/buckets"
+}
 
 func (c *Client) do(ctx context.Context, method, apiPath string, body io.Reader, contentType string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+apiPath, body)
 	if err != nil {
 		return err
 	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+	cred := c.Token
+	if isAdminPath(apiPath) && c.AdminToken != "" {
+		cred = c.AdminToken
+	}
+	if cred != "" {
+		req.Header.Set("Authorization", "Bearer "+cred)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -289,14 +309,16 @@ func objectPath(bucket, key string) string {
 
 // ---------- 鉴权与配置 ----------
 
-// Login 用用户名密码换取管理令牌，并写入 c.Token。
+// Login 用用户名密码登录后台。登录返回两个凭证并分别写入：
+// c.Token = app_key（文件接口），c.AdminToken = 会话 Token（管理接口）。
 func (c *Client) Login(ctx context.Context, username, password string) (*LoginResponse, error) {
 	var out LoginResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/admin/login",
 		map[string]string{"username": username, "password": password}, &out); err != nil {
 		return nil, err
 	}
-	c.Token = out.Token
+	c.Token = out.AppKey
+	c.AdminToken = out.Token
 	return &out, nil
 }
 

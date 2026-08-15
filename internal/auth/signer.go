@@ -151,3 +151,14 @@ func writeUnauthorized(w http.ResponseWriter, msg string) {
 	w.WriteHeader(http.StatusForbidden)
 	fmt.Fprintf(w, `{"error":%q}`, msg)
 }
+
+// AdminAppKey derives the admin console's built-in app key secret from
+// the gateway secret. The admin UI uses this key for file APIs, so file
+// endpoints are authenticated exclusively by app keys — the login
+// username/password token never touches them. The key is stable for the
+// life of the gateway secret.
+func AdminAppKey(appSecret string) string {
+	mac := hmac.New(sha256.New, []byte(appSecret))
+	mac.Write([]byte("guicang-oms-admin-console-key"))
+	return "sk_" + hex.EncodeToString(mac.Sum(nil))
+}
