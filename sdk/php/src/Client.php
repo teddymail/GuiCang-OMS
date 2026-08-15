@@ -12,8 +12,8 @@ namespace Fileservice;
  *
  * 用法：
  *   $c = new \Fileservice\Client('http://127.0.0.1:8080', 'your-admin-token');
- *   $c->upload('qiniu', 'agent-resume', 'a/b.png', '/path/b.png');
- *   $url = $c->mintUrl('qiniu', 'agent-resume', 'a/b.png')['url'];
+ *   $c->upload('qiniu-agent-resume', 'a/b.png', '/path/b.png');
+ *   $url = $c->mintUrl('qiniu-agent-resume', 'a/b.png')['url'];
  */
 class Client
 {
@@ -98,8 +98,9 @@ class Client
     }
 
     /**
-     * 把 provider/bucket/key 的每一段分别 rawurlencode 后拼接。
+     * 把 bucket/key 的每一段分别 rawurlencode 后拼接。
      * key 按 "/" 分段，保留目录层级（整体编码会把 "/" 变成 %2F，破坏网关路由）。
+     * bucket 是系统内全局唯一的名称，服务商在网关内部解析。
      */
     private static function escapePath(string ...$segments): string
     {
@@ -112,9 +113,9 @@ class Client
         return implode('/', $out);
     }
 
-    private static function objectPath(string $provider, string $bucket, string $key): string
+    private static function objectPath(string $bucket, string $key): string
     {
-        return '/api/v1/files/' . self::escapePath($provider, $bucket, $key);
+        return '/api/v1/files/' . self::escapePath($bucket, $key);
     }
 
     // ---------- 鉴权与配置 ----------
@@ -168,7 +169,7 @@ class Client
      *
      * @return array{items: array, marker: string}
      */
-    public function listFiles(string $provider, string $bucket, string $prefix = '', bool $folder = true, string $marker = '', int $limit = 100): array
+    public function listFiles(string $bucket, string $prefix = '', bool $folder = true, string $marker = '', int $limit = 100): array
     {
         $q = http_build_query([
             'prefix' => $prefix,
@@ -176,35 +177,35 @@ class Client
             'limit' => $limit,
             'marker' => $marker,
         ]);
-        $res = $this->request('GET', "/api/v1/buckets/" . self::escapePath($provider, $bucket) . "/files?$q");
+        $res = $this->request('GET', "/api/v1/buckets/" . self::escapePath($bucket) . "/files?$q");
         return is_array($res) ? $res : ['items' => [], 'marker' => ''];
     }
 
     /** 查询对象元信息。 */
-    public function stat(string $provider, string $bucket, string $key): array
+    public function stat(string $bucket, string $key): array
     {
-        $res = $this->request('GET', '/api/v1/meta/' . self::escapePath($provider, $bucket, $key));
+        $res = $this->request('GET', '/api/v1/meta/' . self::escapePath($bucket, $key));
         return is_array($res) && isset($res['object']) ? $res['object'] : [];
     }
 
     /** 删除对象；key 以 "/" 结尾时递归删除文件夹。 */
-    public function delete(string $provider, string $bucket, string $key): void
+    public function delete(string $bucket, string $key): void
     {
-        $this->request('DELETE', self::objectPath($provider, $bucket, $key));
+        $this->request('DELETE', self::objectPath($bucket, $key));
     }
 
     /** 创建空文件夹（自动补 "/"）。 */
-    public function createFolder(string $provider, string $bucket, string $folder): array
+    public function createFolder(string $bucket, string $folder): array
     {
         if (substr($folder, -1) !== '/') {
             $folder .= '/';
         }
-        $res = $this->request('PUT', '/api/v1/folders/' . self::escapePath($provider, $bucket, $folder));
+        $res = $this->request('PUT', '/api/v1/folders/' . self::escapePath($bucket, $folder));
         return is_array($res) && isset($res['object']) ? $res['object'] : [];
     }
 
     /**
-     * 复制/移动对象。$src/$dst 支持数组 ['provider','bucket','key'] 或 "provider/bucket/key" 字符串。
+     * 复制/移动对象。$src/$dst 支持数组 ['bucket','key'] 或 "bucket/key" 字符串。
      */
     public function copy($src, $dst): void
     {
@@ -223,7 +224,7 @@ class Client
      *
      * @return array{url: string, resource: string, expires_at: string}
      */
-    public function mintUrl(string $provider, string $bucket, string $key, ?int $expires = null, bool $download = false): array
+    public function mintUrl(string $bucket, string $key, ?int $expires = null, bool $download = false): array
     {
         $q = [];
         if ($expires !== null && $expires > 0) {
@@ -233,14 +234,14 @@ class Client
             $q['download'] = '1';
         }
         $qs = $q !== [] ? '?' . http_build_query($q) : '';
-        $res = $this->request('GET', '/api/v1/url/' . self::escapePath($provider, $bucket, $key) . $qs);
+        $res = $this->request('GET', '/api/v1/url/' . self::escapePath($bucket, $key) . $qs);
         return is_array($res) ? $res : [];
     }
 
     /** 生成签名链接并下载到本地文件，返回写入的字节数。 */
-    public function download(string $provider, string $bucket, string $key, string $dest, ?int $expires = null): int
+    public function download(string $bucket, string $key, string $dest, ?int $expires = null): int
     {
-        $url = $this->mintUrl($provider, $bucket, $key, $expires)['url'] ?? '';
+        $url = $this->mintUrl($bucket, $key, $expires)['url'] ?? '';
         if ($url === '') {
             throw new ApiException(0, 'mint url failed');
         }
@@ -275,14 +276,14 @@ class Client
      *
      * @return array 对象信息
      */
-    public function uploadDirect(string $provider, string $bucket, string $key, string $filePath, string $mimeType = '', array $metadata = []): array
+    public function uploadDirect(string $bucket, string $key, string $filePath, string $mimeType = '', array $metadata = []): array
     {
         $fp = fopen($filePath, 'rb');
         if ($fp === false) {
             throw new ApiException(0, "cannot open $filePath");
         }
         $mime = $mimeType !== '' ? $mimeType : (mime_content_type($filePath) ?: 'application/octet-stream');
-        $url = $this->baseUrl . self::objectPath($provider, $bucket, $key);
+        $url = $this->baseUrl . self::objectPath($bucket, $key);
         $headers = [];
         if ($this->token !== null && $this->token !== '') {
             $headers[] = 'Authorization: Bearer ' . $this->token;
@@ -325,7 +326,6 @@ class Client
      * @return array 对象信息
      */
     public function upload(
-        string $provider,
         string $bucket,
         string $key,
         string $filePath,
@@ -337,7 +337,7 @@ class Client
         $total = (int) filesize($filePath);
         $mime = mime_content_type($filePath) ?: 'application/octet-stream';
         $req = [
-            'bucket' => "$provider/$bucket",
+            'bucket' => $bucket,
             'key' => $key,
             'total_size' => $total,
             'chunk_size' => $chunkSize,
@@ -385,10 +385,10 @@ class Client
      *
      * @return array{provider: string, token: string, expires_at: string}
      */
-    public function uploadToken(string $provider, string $bucket, string $key, int $expiresSeconds = 900, string $storageType = 'standard'): array
+    public function uploadToken(string $bucket, string $key, int $expiresSeconds = 900, string $storageType = 'standard'): array
     {
         $res = $this->request('POST', '/api/v1/upload-tokens', [
-            'bucket' => "$provider/$bucket",
+            'bucket' => $bucket,
             'key' => $key,
             'expires_seconds' => $expiresSeconds,
             'storage_type' => $storageType,
@@ -398,16 +398,16 @@ class Client
 
     // ---------- 辅助 ----------
 
-    /** 把 "provider/bucket/key" 字符串或数组统一成网关需要的 ref 数组。 */
+    /** 把 "bucket/key" 字符串或数组统一成网关需要的 ref 数组。 */
     private static function ref($ref): array
     {
         if (is_array($ref)) {
             return $ref;
         }
-        $parts = explode('/', (string) $ref, 3);
-        if (count($parts) !== 3 || $parts[0] === '' || $parts[1] === '' || $parts[2] === '') {
-            throw new \InvalidArgumentException("ref must be array or 'provider/bucket/key' string");
+        $parts = explode('/', (string) $ref, 2);
+        if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
+            throw new \InvalidArgumentException("ref must be array or 'bucket/key' string");
         }
-        return ['provider' => $parts[0], 'bucket' => $parts[1], 'key' => $parts[2]];
+        return ['bucket' => $parts[0], 'key' => $parts[1]];
     }
 }

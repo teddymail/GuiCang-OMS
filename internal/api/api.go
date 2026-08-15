@@ -69,16 +69,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/admin/keys/{id}", s.admin(s.updateAppKey))
 	mux.HandleFunc("DELETE /api/v1/admin/keys/{id}", s.admin(s.deleteAppKey))
 
-	// File management (admin token or scoped app key).
-	mux.HandleFunc("GET /api/v1/buckets/{provider}/{bucket}/files", s.guard(s.listFiles))
-	mux.HandleFunc("PUT /api/v1/files/{provider}/{bucket}/{key...}", s.guard(s.uploadDirect))
-	mux.HandleFunc("POST /api/v1/files/{provider}/{bucket}/{key...}", s.guard(s.uploadMultipart))
-	mux.HandleFunc("DELETE /api/v1/files/{provider}/{bucket}/{key...}", s.guard(s.deleteFile))
-	mux.HandleFunc("GET /api/v1/meta/{provider}/{bucket}/{key...}", s.guard(s.statFile))
-	mux.HandleFunc("GET /api/v1/relay/{provider}/{bucket}/{key...}", s.guard(s.relayFile))
-	mux.HandleFunc("GET /api/v1/url/{provider}/{bucket}/{key...}", s.guard(s.mintURL))
+	// File management (admin token or scoped app key). Buckets are
+	// identified by their globally unique name; the provider is resolved
+	// internally, so upstream clients never see it.
+	mux.HandleFunc("GET /api/v1/buckets/{bucket}/files", s.guard(s.listFiles))
+	mux.HandleFunc("PUT /api/v1/files/{bucket}/{key...}", s.guard(s.uploadDirect))
+	mux.HandleFunc("POST /api/v1/files/{bucket}/{key...}", s.guard(s.uploadMultipart))
+	mux.HandleFunc("DELETE /api/v1/files/{bucket}/{key...}", s.guard(s.deleteFile))
+	mux.HandleFunc("GET /api/v1/meta/{bucket}/{key...}", s.guard(s.statFile))
+	mux.HandleFunc("GET /api/v1/relay/{bucket}/{key...}", s.guard(s.relayFile))
+	mux.HandleFunc("GET /api/v1/url/{bucket}/{key...}", s.guard(s.mintURL))
 	mux.HandleFunc("POST /api/v1/upload-tokens", s.guard(s.uploadToken))
-	mux.HandleFunc("PUT /api/v1/folders/{provider}/{bucket}/{key...}", s.guard(s.createFolder))
+	mux.HandleFunc("PUT /api/v1/folders/{bucket}/{key...}", s.guard(s.createFolder))
 	mux.HandleFunc("POST /api/v1/ops/copy", s.guard(s.copyObject))
 	mux.HandleFunc("POST /api/v1/ops/move", s.guard(s.moveObject))
 
@@ -92,7 +94,7 @@ func (s *Server) Handler() http.Handler {
 	// Private download: requires exp+sig query parameters minted by
 	// GET /api/v1/url. Issues a 302 to a short-lived provider URL.
 	signed := s.signer.Middleware(s.cfg.Auth.DefaultTTL, s.cfg.Auth.BindIP)
-	mux.Handle("GET /api/v1/files/{provider}/{bucket}/{key...}", signed(http.HandlerFunc(s.download)))
+	mux.Handle("GET /api/v1/files/{bucket}/{key...}", signed(http.HandlerFunc(s.download)))
 
 	// Admin console (React SPA, public page; APIs remain token-gated).
 	mux.HandleFunc("GET /admin", s.adminUI)

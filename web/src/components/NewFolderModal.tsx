@@ -5,14 +5,13 @@ import { createFolder } from "../api/client";
 
 export interface NewFolderModalProps {
   open: boolean;
-  provider: string;
   bucket: string;
   prefix: string;
   onClose: () => void;
   onDone: () => void;
 }
 
-export default function NewFolderModal({ open, provider, bucket, prefix, onClose, onDone }: NewFolderModalProps) {
+export default function NewFolderModal({ open, bucket, prefix, onClose, onDone }: NewFolderModalProps) {
   const { message } = App.useApp();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +28,7 @@ export default function NewFolderModal({ open, provider, bucket, prefix, onClose
     }
     setBusy(true);
     try {
-      await createFolder(provider, bucket, prefix + folder + "/");
+      await createFolder(bucket, prefix + folder + "/");
       message.success("文件夹已创建");
       onClose();
       onDone();

@@ -53,11 +53,10 @@ func (s *Server) validateKeyInput(buckets []appkey.BucketPerm) error {
 	}
 	for i := range buckets {
 		bp := &buckets[i]
-		providerName, bucket, ok := parseBucketID(bp.Bucket)
-		if !ok {
-			return errors.New("bucket must be in 'provider/bucket' form: " + bp.Bucket)
+		if bp.Bucket == "" {
+			return errors.New("bucket name is required")
 		}
-		if _, ok := s.registry.Bucket(providerName, bucket); !ok {
+		if _, ok := s.registry.Bucket(bp.Bucket); !ok {
 			return errors.New("bucket not configured: " + bp.Bucket)
 		}
 		if len(bp.Perms) == 0 {

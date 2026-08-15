@@ -20,7 +20,7 @@ import { RowActions, buildRowMenu } from "../lib/fileActions";
 import { STORAGE_COLORS, STORAGE_LABELS, fileVisual, fmtSize, previewKind } from "../lib/fileMeta";
 
 export default function FilesPage() {
-  const { provider = "", bucket = "" } = useParams();
+  const { bucket = "" } = useParams();
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const [prefix, setPrefix] = useState("");
@@ -61,7 +61,7 @@ export default function FilesPage() {
         if (m) q.set("marker", m);
         q.set("limit", "100");
         q.set("folder", "1");
-        const data = await api<ListResult>(`/buckets/${encodeURIComponent(provider)}/${encodeURIComponent(bucket)}/files?${q}`);
+        const data = await api<ListResult>(`/buckets/${encodeURIComponent(bucket)}/files?${q}`);
         const folders = (data.items || []).filter((x) => x.key.endsWith("/"));
         const others = (data.items || []).filter((x) => !x.key.endsWith("/"));
         const next = [...folders, ...others];
@@ -74,13 +74,13 @@ export default function FilesPage() {
         setLoadingMore(false);
       }
     },
-    [provider, bucket, message]
+    [bucket, message]
   );
 
   useEffect(() => {
     setPrefix("");
     load("", "");
-  }, [provider, bucket, load]);
+  }, [bucket, load]);
 
   const clearSearch = () => {
     setSearchText("");
@@ -111,7 +111,7 @@ export default function FilesPage() {
           qp.set("prefix", base);
           if (marker) qp.set("marker", marker);
           qp.set("limit", "200");
-          const data = await api<ListResult>(`/buckets/${encodeURIComponent(provider)}/${encodeURIComponent(bucket)}/files?${qp}`);
+          const data = await api<ListResult>(`/buckets/${encodeURIComponent(bucket)}/files?${qp}`);
           for (const it of data.items || []) {
             if (it.key.slice(base.length).toLowerCase().includes(query)) collected.push(it);
           }
@@ -125,7 +125,7 @@ export default function FilesPage() {
         setSearchBusy(false);
       }
     },
-    [provider, bucket, prefix, load, message]
+    [bucket, prefix, load, message]
   );
 
   const enterFolder = (key: string) => {
@@ -151,7 +151,7 @@ export default function FilesPage() {
     const kind = previewKind(key);
     if (!kind) return;
     try {
-      const url = await mintURL(provider, bucket, key);
+      const url = await mintURL(bucket, key);
       setPreview({ kind, url, name: key });
     } catch (e) {
       message.error(e instanceof Error ? e.message : "生成预览链接失败");
@@ -160,7 +160,7 @@ export default function FilesPage() {
 
   const download = async (key: string) => {
     try {
-      const url = await mintURL(provider, bucket, key, undefined, true);
+      const url = await mintURL(bucket, key, undefined, true);
       // 同源签名链接用 <a download> 触发浏览器强制下载,带原始文件名。
       const a = document.createElement("a");
       a.href = url;
@@ -175,7 +175,7 @@ export default function FilesPage() {
 
   const copyLink = async (key: string) => {
     try {
-      const url = await mintURL(provider, bucket, key);
+      const url = await mintURL(bucket, key);
       await navigator.clipboard.writeText(url);
       message.success("签名链接已复制（默认有效期）");
     } catch (e) {
@@ -186,7 +186,7 @@ export default function FilesPage() {
   const remove = async (key: string) => {
     try {
       const body = await api<{ deleted?: string; deleted_folder?: string; objects?: number }>(
-        `/files/${escapeObject(provider, bucket, key)}`,
+        `/files/${escapeObject(bucket, key)}`,
         { method: "DELETE" }
       );
       if (body.deleted_folder) {
@@ -203,8 +203,8 @@ export default function FilesPage() {
   const showStat = async (key: string) => {
     try {
       const [metaRes, link] = await Promise.all([
-        api<{ object: ObjectInfo }>(`/meta/${escapeObject(provider, bucket, key)}`),
-        mintURL(provider, bucket, key).catch(() => null),
+        api<{ object: ObjectInfo }>(`/meta/${escapeObject(bucket, key)}`),
+        mintURL(bucket, key).catch(() => null),
       ]);
       setStat({
         object: metaRes.object,
@@ -291,7 +291,7 @@ export default function FilesPage() {
               {isFolder ? (
                 "📁"
               ) : kind === "image" ? (
-                <ImageThumb provider={provider} bucket={bucket} objectKey={row.key} name={name} />
+                <ImageThumb bucket={bucket} objectKey={row.key} name={name} />
               ) : (
                 visual.glyph
               )}
@@ -377,7 +377,7 @@ export default function FilesPage() {
   const crumbs = prefix ? prefix.replace(/\/$/, "").split("/") : [];
   const breadcrumbItems = [
     { title: <a onClick={() => navigate("/")}>Buckets</a> },
-    { title: `${provider}/${bucket}` },
+    { title: bucket },
     ...crumbs.map((part, i) => ({
       title: (
         <a onClick={() => goTo(crumbs.slice(0, i + 1).join("/") + "/")}>{part}</a>
@@ -388,7 +388,7 @@ export default function FilesPage() {
   return (
     <Space direction="vertical" style={{ width: "100%" }} size={16}>
       <Breadcrumb items={breadcrumbItems} />
-      <Card size="small" title={`文件管理：${provider}/${bucket}${prefix ? " / " + prefix : ""}`}>
+      <Card size="small" title={`文件管理：${bucket}${prefix ? " / " + prefix : ""}`}>
         <Space wrap style={{ marginBottom: 12 }}>
           <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setUploadOpen(true)}>
             上传文件
@@ -454,7 +454,6 @@ export default function FilesPage() {
 
       <UploadModal
         open={uploadOpen}
-        provider={provider}
         bucket={bucket}
         prefix={prefix}
         onClose={() => setUploadOpen(false)}
@@ -464,7 +463,6 @@ export default function FilesPage() {
       <FilePropertiesModal stat={stat} onClose={() => setStat(null)} />
       <NewFolderModal
         open={newFolderOpen}
-        provider={provider}
         bucket={bucket}
         prefix={prefix}
         onClose={() => setNewFolderOpen(false)}
@@ -472,7 +470,6 @@ export default function FilesPage() {
       />
       <CopyMoveModal
         opTarget={opTarget}
-        sourceProvider={provider}
         sourceBucket={bucket}
         buckets={buckets}
         defaultFolder={prefix}

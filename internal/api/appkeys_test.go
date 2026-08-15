@@ -23,14 +23,14 @@ func bearerReq(t *testing.T, method, url string, body io.Reader, token string) *
 	return req
 }
 
-// createTestKey creates an app key bound to demo/test with the given
+// createTestKey creates an app key bound to test with the given
 // perms through the admin API and returns its plaintext secret.
 func createTestKey(t *testing.T, ts *httptest.Server, name string, perms []string) string {
 	t.Helper()
 	payload := map[string]any{
 		"name": name,
 		"buckets": []map[string]any{
-			{"bucket": "demo/test", "perms": perms},
+			{"bucket": "test", "perms": perms},
 		},
 	}
 	body, _ := json.Marshal(payload)
@@ -57,7 +57,7 @@ func TestAppKeyScopedAccess(t *testing.T) {
 	secret := createTestKey(t, ts, "integration", []string{appkey.PermRead, appkey.PermWrite})
 
 	// 1. Unauthenticated requests are rejected.
-	resp := do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/demo/test/files", nil, ""))
+	resp := do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files", nil, ""))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("no auth status = %d, want 401", resp.StatusCode)
@@ -65,13 +65,13 @@ func TestAppKeyScopedAccess(t *testing.T) {
 
 	// 2. Read + write key can list and upload.
 	uploadBody := strings.NewReader("hello appkey")
-	resp = do(t, bearerReq(t, http.MethodPut, ts.URL+"/api/v1/files/demo/test/hello.txt", uploadBody, secret))
+	resp = do(t, bearerReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/hello.txt", uploadBody, secret))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload status = %d, want 200", resp.StatusCode)
 	}
 
-	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/demo/test/files?prefix=hello", nil, secret))
+	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?prefix=hello", nil, secret))
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("list status = %d, want 200", resp.StatusCode)
@@ -87,7 +87,7 @@ func TestAppKeyScopedAccess(t *testing.T) {
 	}
 
 	// 3. Key without delete permission cannot delete.
-	resp = do(t, bearerReq(t, http.MethodDelete, ts.URL+"/api/v1/files/demo/test/hello.txt", nil, secret))
+	resp = do(t, bearerReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/hello.txt", nil, secret))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("delete status = %d, want 403", resp.StatusCode)
@@ -101,7 +101,7 @@ func TestAppKeyScopedAccess(t *testing.T) {
 	}
 
 	// 5. Admin token still has full access.
-	resp = do(t, adminReq(t, http.MethodDelete, ts.URL+"/api/v1/files/demo/test/hello.txt", nil))
+	resp = do(t, adminReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/hello.txt", nil))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin delete status = %d, want 200", resp.StatusCode)
@@ -113,12 +113,12 @@ func TestAppKeyDeletePermAndDisable(t *testing.T) {
 	secret := createTestKey(t, ts, "deleter", []string{appkey.PermRead, appkey.PermDelete})
 
 	// Upload with admin, then delete with the key.
-	resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/demo/test/bye.txt", strings.NewReader("x")))
+	resp := do(t, adminReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/bye.txt", strings.NewReader("x")))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload status = %d", resp.StatusCode)
 	}
-	resp = do(t, bearerReq(t, http.MethodDelete, ts.URL+"/api/v1/files/demo/test/bye.txt", nil, secret))
+	resp = do(t, bearerReq(t, http.MethodDelete, ts.URL+"/api/v1/files/test/bye.txt", nil, secret))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete with key status = %d, want 200", resp.StatusCode)
@@ -138,7 +138,7 @@ func TestAppKeyDeletePermAndDisable(t *testing.T) {
 		"name":    "deleter",
 		"enabled": false,
 		"buckets": []map[string]any{
-			{"bucket": "demo/test", "perms": []string{"read", "delete"}},
+			{"bucket": "test", "perms": []string{"read", "delete"}},
 		},
 	}
 	body, _ := json.Marshal(payload)
@@ -147,7 +147,7 @@ func TestAppKeyDeletePermAndDisable(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("disable status = %d", resp.StatusCode)
 	}
-	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/demo/test/files", nil, secret))
+	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files", nil, secret))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("disabled key status = %d, want 401", resp.StatusCode)

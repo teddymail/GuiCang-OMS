@@ -2,6 +2,9 @@
 
 GuiCang-OMS（归藏）网关为三种语言提供官方 SDK，能力完全对齐：直传、分片断点续传、签名下载、云厂商直传凭证、文件管理（列目录 / 统计 / 删除 / 复制 / 移动 / 建文件夹）。
 
+> bucket 参数是系统内**全局唯一**的名称（建议格式：`服务商-真实桶名`，如 `qiniu-agent-resume`），
+> 服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯。
+
 | 语言 | 目录 | 安装方式 | 依赖 |
 | --- | --- | --- | --- |
 | Python | `sdk/python/` | `pip install -e ./sdk/python` | 仅标准库（urllib），Python 3.7+ |
@@ -19,8 +22,8 @@ GuiCang-OMS（归藏）网关为三种语言提供官方 SDK，能力完全对�
 # pip install -e ./sdk/python
 from fileservice import Client
 c = Client("http://127.0.0.1:8080", token="sk_your-app-key")  # 或 admin token
-c.upload("qiniu", "agent-resume", "a/b.png", "/path/b.png")
-url = c.mint_url("qiniu", "agent-resume", "a/b.png", download=True)["url"]
+c.upload("qiniu-agent-resume", "a/b.png", "/path/b.png")
+url = c.mint_url("qiniu-agent-resume", "a/b.png", download=True)["url"]
 ```
 
 ```go
@@ -31,16 +34,16 @@ import "fileservice/sdk"
 
 c := fileservice.New("http://127.0.0.1:8080")
 c.SetToken("sk_your-app-key") // 或 admin token
-obj, err := c.Upload(ctx, "qiniu", "agent-resume", "a/b.png", "/path/b.png", fileservice.ChunkedUploadOptions{})
-u, _ := c.MintURL(ctx, "qiniu", "agent-resume", "a/b.png", fileservice.MintURLOptions{Download: true})
+obj, err := c.Upload(ctx, "qiniu-agent-resume", "a/b.png", "/path/b.png", fileservice.ChunkedUploadOptions{})
+u, _ := c.MintURL(ctx, "qiniu-agent-resume", "a/b.png", fileservice.MintURLOptions{Download: true})
 ```
 
 ```php
 // composer require fileservice/sdk
 use Fileservice\Client;
 $c = new Client('http://127.0.0.1:8080', 'sk_your-app-key'); // 或 admin token
-$c->upload('qiniu', 'agent-resume', 'a/b.png', '/path/b.png');
-$url = $c->mintUrl('qiniu', 'agent-resume', 'a/b.png', 3600, true)['url'];
+$c->upload('qiniu-agent-resume', 'a/b.png', '/path/b.png');
+$url = $c->mintUrl('qiniu-agent-resume', 'a/b.png', 3600, true)['url'];
 ```
 
 ## 分片断点续传
@@ -48,16 +51,16 @@ $url = $c->mintUrl('qiniu', 'agent-resume', 'a/b.png', 3600, true)['url'];
 三个 SDK 的上传方法都支持续传：创建会话时传入上次的 `session_id`，网关返回已传分片列表，SDK 自动跳过已传分片。
 
 ```python
-obj = c.upload("qiniu", "agent-resume", "big.zip", "/path/big.zip", session_id="上次的 session id")
+obj = c.upload("qiniu-agent-resume", "big.zip", "/path/big.zip", session_id="上次的 session id")
 ```
 
 ```go
-obj, err := c.Upload(ctx, "qiniu", "agent-resume", "big.zip", "/path/big.zip",
+obj, err := c.Upload(ctx, "qiniu-agent-resume", "big.zip", "/path/big.zip",
     fileservice.ChunkedUploadOptions{SessionID: "上次的 session id"})
 ```
 
 ```php
-$obj = $c->upload('qiniu', 'agent-resume', 'big.zip', '/path/big.zip', 'standard', Client::DEFAULT_CHUNK_SIZE, '上次的 session id');
+$obj = $c->upload('qiniu-agent-resume', 'big.zip', '/path/big.zip', 'standard', Client::DEFAULT_CHUNK_SIZE, '上次的 session id');
 ```
 
 ## 方法对照

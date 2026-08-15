@@ -97,11 +97,14 @@ type ProviderConfig struct {
 }
 
 // BucketConfig binds a bucket to a provider and defines its download
-// domain and privacy policy.
+// domain and privacy policy. Name is the system-wide unique bucket name
+// used by the API; RemoteName is the real bucket name at the cloud
+// provider when it differs (empty means Name is the remote name).
 type BucketConfig struct {
-	Name     string `yaml:"name" json:"name"`
-	Provider string `yaml:"provider" json:"provider"`
-	Domain   string `yaml:"domain" json:"domain,omitempty"`
+	Name       string `yaml:"name" json:"name"`
+	Provider   string `yaml:"provider" json:"provider"`
+	RemoteName string `yaml:"remote_name" json:"remote_name,omitempty"`
+	Domain     string `yaml:"domain" json:"domain,omitempty"`
 	// Private defaults to true: every file is private by default and
 	// downloads require a gateway-signed URL.
 	Private         *bool    `yaml:"private" json:"private,omitempty"`
@@ -278,11 +281,12 @@ func validateBuckets(providers map[string]ProviderConfig, buckets []BucketConfig
 		if b.Provider == "" {
 			return fmt.Errorf("bucket %q: provider is required", b.Name)
 		}
-		key := b.Provider + "/" + b.Name
-		if seen[key] {
-			return fmt.Errorf("duplicate bucket %q under provider %q", b.Name, b.Provider)
+		// Bucket names are globally unique: the API identifies a bucket
+		// by name alone, so two providers cannot share the same name.
+		if seen[b.Name] {
+			return fmt.Errorf("duplicate bucket name %q (bucket names must be globally unique)", b.Name)
 		}
-		seen[key] = true
+		seen[b.Name] = true
 		if _, ok := providers[b.Provider]; !ok {
 			return fmt.Errorf("bucket %q: provider %q is not defined", b.Name, b.Provider)
 		}

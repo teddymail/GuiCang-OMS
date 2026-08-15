@@ -57,17 +57,22 @@ providers:
     type: memory              # 仅用于本地测试，重启后数据丢失
 
 # Bucket 路由：把每个 Bucket 绑定到某个 Provider
+# name 是系统内全局唯一的 bucket 名（API 只认 name，上游不知道服务商），
+# 建议用 服务商-真实桶名；remote_name 是云厂商真实桶名，留空则等于 name
 # private 默认 true（文件完全私密）；qiniu 私有桶必须配置下载域名
 buckets:
-  - name: "my-bucket"
+  - name: "qiniu-my-bucket"    # 例：qiniu- 前缀 + 真实桶名
     provider: "qiniu"
+    remote_name: "my-bucket"   # 云厂商真实桶名（可选，留空则等于 name）
     domain: "https://download.example.com"
     private: true
-  - name: "ali-bucket"
+  - name: "aliyun-ali-bucket"
     provider: "aliyun"
-    private: true             # 不配域名时回退到 OSS 默认端点签名
-  - name: "cos-bucket"
+    remote_name: "ali-bucket"
+    private: true              # 不配域名时回退到 OSS 默认端点签名
+  - name: "tencent-cos-bucket"
     provider: "tencent"
+    remote_name: "cos-bucket"
     private: true
   - name: "local-bucket"
     provider: "local"

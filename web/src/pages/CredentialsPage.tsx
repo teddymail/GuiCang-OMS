@@ -75,7 +75,7 @@ export default function CredentialsPage() {
                 allowClear
                 placeholder="选择已配置的 Bucket"
                 optionFilterProp="label"
-                options={buckets.map((b) => ({ value: `${b.provider}/${b.name}`, label: `${b.provider}/${b.name}` }))}
+                options={buckets.map((b) => ({ value: b.name, label: b.name }))}
               />
             </Form.Item>
             <Form.Item

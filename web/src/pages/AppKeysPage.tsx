@@ -262,7 +262,7 @@ export default function AppKeysPage() {
                         showSearch
                         placeholder="服务商/bucket"
                         optionFilterProp="label"
-                        options={buckets.map((b) => ({ value: `${b.provider}/${b.name}`, label: `${b.provider}/${b.name}` }))}
+                        options={buckets.map((b) => ({ value: b.name, label: b.name }))}
                       />
                     </Form.Item>
                     <Form.Item

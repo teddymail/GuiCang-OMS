@@ -38,7 +38,8 @@ func ValidPerm(p string) bool {
 	return false
 }
 
-// BucketPerm grants a permission set on one bucket ("provider/bucket").
+// BucketPerm grants a permission set on one bucket (the system-wide
+// unique bucket name; the provider is resolved internally).
 type BucketPerm struct {
 	Bucket string   `json:"bucket"`
 	Perms  []string `json:"perms"`
@@ -60,16 +61,15 @@ type Key struct {
 // Allows reports whether the key grants perm on the given bucket.
 // manage implies every other permission; disabled and expired keys
 // deny everything.
-func (k *Key) Allows(perm, provider, bucket string) bool {
+func (k *Key) Allows(perm, bucket string) bool {
 	if k == nil || !k.Enabled {
 		return false
 	}
 	if k.ExpiresAt != nil && time.Now().After(*k.ExpiresAt) {
 		return false
 	}
-	id := provider + "/" + bucket
 	for _, bp := range k.Buckets {
-		if bp.Bucket != id {
+		if bp.Bucket != bucket {
 			continue
 		}
 		for _, p := range bp.Perms {

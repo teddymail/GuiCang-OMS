@@ -119,7 +119,7 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 	token := jsonBody(t, rec)["token"].(string)
 
 	// direct upload
-	rec = serve(srv, http.MethodPut, "/api/v1/files/demo/test/hello.txt", "hello world", token)
+	rec = serve(srv, http.MethodPut, "/api/v1/files/test/hello.txt", "hello world", token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("put = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -127,12 +127,12 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 		t.Fatalf("size = %v", obj["size"])
 	}
 	// stat
-	rec = serve(srv, http.MethodGet, "/api/v1/meta/demo/test/hello.txt", "", token)
+	rec = serve(srv, http.MethodGet, "/api/v1/meta/test/hello.txt", "", token)
 	if rec.Code != http.StatusOK || jsonBody(t, rec)["object"] == nil {
 		t.Fatalf("stat = %d", rec.Code)
 	}
 	// list (folder view)
-	rec = serve(srv, http.MethodGet, "/api/v1/buckets/demo/test/files?folder=1", "", token)
+	rec = serve(srv, http.MethodGet, "/api/v1/buckets/test/files?folder=1", "", token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list = %d", rec.Code)
 	}
@@ -140,7 +140,7 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 		t.Fatalf("items = %d", len(items))
 	}
 	// mint signed url then download through relay (host matches gateway)
-	rec = serve(srv, http.MethodGet, "/api/v1/url/demo/test/hello.txt?download=1", "", token)
+	rec = serve(srv, http.MethodGet, "/api/v1/url/test/hello.txt?download=1", "", token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mint = %d", rec.Code)
 	}
@@ -150,7 +150,7 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 		t.Fatalf("download = %d: %q", rec.Code, rec.Body.String())
 	}
 	// delete
-	rec = serve(srv, http.MethodDelete, "/api/v1/files/demo/test/hello.txt", "", token)
+	rec = serve(srv, http.MethodDelete, "/api/v1/files/test/hello.txt", "", token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete = %d", rec.Code)
 	}

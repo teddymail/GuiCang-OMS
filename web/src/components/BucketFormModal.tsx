@@ -56,8 +56,11 @@ export default function BucketFormModal({ open, provider, editing, form, saving,
                   label: `${b.name}${b.region ? `（${b.region}）` : ""}${b.domain ? ` · ${b.domain}` : ""}`,
                 }))}
                 onChange={(v) => {
-                  form.setFieldValue("name", v);
                   const info = (discovered || []).find((x) => x.name === v);
+                  // 命名约定:系统内名称 = 服务商-真实桶名,保证全局唯一;
+                  // 云厂商真实桶名记到 remote_name。
+                  form.setFieldValue("name", `${provider}-${v}`);
+                  form.setFieldValue("remote_name", v);
                   if (info?.domain) form.setFieldValue("domain", info.domain);
                 }}
               />
@@ -74,10 +77,25 @@ export default function BucketFormModal({ open, provider, editing, form, saving,
         )}
         <Form.Item
           name="name"
-          label="Bucket 名称"
+          label="Bucket 名称（全局唯一，API 使用此名称）"
           rules={[{ required: true, message: "请输入 Bucket 名称" }, NAME_RULE]}
+          extra={
+            <>
+              上游只认这个名称，服务商在内部解析。建议用
+              <Typography.Text code>服务商-真实桶名</Typography.Text>
+              格式，例如 <Typography.Text code>qiniu-agent-resume</Typography.Text>。
+            </>
+          }
         >
-          <Input placeholder="例如 my-bucket" disabled={!!editing} />
+          <Input placeholder="例如 qiniu-agent-resume" disabled={!!editing} />
+        </Form.Item>
+        <Form.Item
+          name="remote_name"
+          label="云厂商真实桶名（可选）"
+          rules={[{ pattern: /^[a-zA-Z0-9._-]{1,128}$/, message: "仅支持字母、数字、点、横线、下划线" }]}
+          extra="留空则使用上方的 Bucket 名称。例如名称 qiniu-agent-resume、真实桶名 agent-resume"
+        >
+          <Input placeholder="例如 agent-resume" />
         </Form.Item>
         <Form.Item
           name="domain"

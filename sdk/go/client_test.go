@@ -60,25 +60,25 @@ func (m *mockGateway) handler() roundTripFunc {
 		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/providers/") && strings.HasSuffix(p, "/buckets"):
 			return m.jsonResp(200, map[string]any{"buckets": []map[string]any{{"name": "agent-resume", "region": "z0"}}}), nil
 
-		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/buckets/demo/demo/files"):
+		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/buckets/demo/files"):
 			return m.jsonResp(200, map[string]any{"items": []map[string]any{{"key": "sdk-test/a.txt", "size": 123}}, "marker": ""}), nil
 
-		case req.Method == http.MethodPut && strings.HasPrefix(p, "/api/v1/files/demo/demo/"):
-			key, _ := url.PathUnescape(strings.TrimPrefix(p, "/api/v1/files/demo/demo/"))
+		case req.Method == http.MethodPut && strings.HasPrefix(p, "/api/v1/files/demo/"):
+			key, _ := url.PathUnescape(strings.TrimPrefix(p, "/api/v1/files/demo/"))
 			data, _ := io.ReadAll(req.Body)
 			m.objStore[key] = data
 			return m.jsonResp(200, map[string]any{"object": map[string]any{"key": key, "size": len(data)}}), nil
 
-		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/url/demo/demo/"):
-			key := strings.TrimPrefix(p, "/api/v1/url/demo/demo/")
+		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/url/demo/"):
+			key := strings.TrimPrefix(p, "/api/v1/url/demo/")
 			return m.jsonResp(200, map[string]any{
-				"url":        "http://gw/api/v1/files/demo/demo/" + key + "?exp=1&sig=x",
-				"resource":   "/api/v1/files/demo/demo/" + key,
+				"url":        "http://gw/api/v1/files/demo/" + key + "?exp=1&sig=x",
+				"resource":   "/api/v1/files/demo/" + key,
 				"expires_at": "2030-01-01T00:00:00Z",
 			}), nil
 
-		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/files/demo/demo/"):
-			key, _ := url.PathUnescape(strings.TrimPrefix(p, "/api/v1/files/demo/demo/"))
+		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/files/demo/"):
+			key, _ := url.PathUnescape(strings.TrimPrefix(p, "/api/v1/files/demo/"))
 			key = strings.SplitN(key, "?", 2)[0]
 			return &http.Response{
 				StatusCode: 200,
@@ -124,17 +124,17 @@ func (m *mockGateway) handler() roundTripFunc {
 			}
 			return m.jsonResp(200, map[string]any{"copied": 1}), nil
 
-		case req.Method == http.MethodPut && strings.HasPrefix(p, "/api/v1/folders/demo/demo/"):
-			key := strings.TrimPrefix(p, "/api/v1/folders/demo/demo/")
+		case req.Method == http.MethodPut && strings.HasPrefix(p, "/api/v1/folders/demo/"):
+			key := strings.TrimPrefix(p, "/api/v1/folders/demo/")
 			if !strings.HasSuffix(key, "/") {
 				return m.jsonResp(400, map[string]any{"error": "folder key must end with '/'"}), nil
 			}
 			return m.jsonResp(200, map[string]any{"object": map[string]any{"key": key, "size": 0}}), nil
 
-		case req.Method == http.MethodDelete && strings.HasPrefix(p, "/api/v1/files/demo/demo/"):
+		case req.Method == http.MethodDelete && strings.HasPrefix(p, "/api/v1/files/demo/"):
 			return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
 
-		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/meta/demo/demo/missing.txt"):
+		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/meta/demo/missing.txt"):
 			return m.jsonResp(404, map[string]any{"error": "object not found"}), nil
 		}
 		return m.jsonResp(404, map[string]any{"error": "no mock route for " + req.Method + " " + p}), nil
@@ -183,11 +183,11 @@ func TestListFilesAndCreateFolder(t *testing.T) {
 	c := newTestClient(m)
 	ctx := context.Background()
 
-	res, err := c.ListFiles(ctx, "demo", "demo", ListFilesOptions{Prefix: "sdk-test/", Folder: true})
+	res, err := c.ListFiles(ctx, "demo", ListFilesOptions{Prefix: "sdk-test/", Folder: true})
 	if err != nil || len(res.Items) != 1 || res.Items[0].Key != "sdk-test/a.txt" {
 		t.Fatalf("ListFiles = %+v, %v", res, err)
 	}
-	obj, err := c.CreateFolder(ctx, "demo", "demo", "newdir")
+	obj, err := c.CreateFolder(ctx, "demo", "newdir")
 	if err != nil || obj.Key != "newdir/" {
 		t.Fatalf("CreateFolder = %+v, %v", obj, err)
 	}
@@ -199,7 +199,7 @@ func TestUploadDirectWithChineseKey(t *testing.T) {
 	tmp := filepath.Join(t.TempDir(), "a.txt")
 	os.WriteFile(tmp, []byte("data"), 0o644)
 
-	obj, err := c.UploadDirect(ctx(), "demo", "demo", "中文 目录/a b.txt", tmp, UploadOptions{
+	obj, err := c.UploadDirect(ctx(), "demo", "中文 目录/a b.txt", tmp, UploadOptions{
 		MimeType: "text/plain",
 		Metadata: map[string]string{"k": "v"},
 	})
@@ -228,7 +228,7 @@ func TestMintURLAndDownload(t *testing.T) {
 	m.objStore["a.txt"] = []byte("hello")
 	c := newTestClient(m)
 
-	u, err := c.MintURL(ctx(), "demo", "demo", "a.txt", MintURLOptions{Download: true})
+	u, err := c.MintURL(ctx(), "demo", "a.txt", MintURLOptions{Download: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestMintURLAndDownload(t *testing.T) {
 		t.Fatalf("MintURL = %+v", u)
 	}
 	dest := filepath.Join(t.TempDir(), "dl.txt")
-	if err := c.Download(ctx(), "demo", "demo", "a.txt", dest); err != nil {
+	if err := c.Download(ctx(), "demo", "a.txt", dest); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(dest)
@@ -252,7 +252,7 @@ func TestChunkedUploadResume(t *testing.T) {
 	os.WriteFile(tmp, bytes.Repeat([]byte("x"), 8<<20+10), 0o644) // 两片
 
 	progress := []int{}
-	obj, err := c.Upload(ctx(), "demo", "demo", "sdk-test/big.bin", tmp, ChunkedUploadOptions{
+	obj, err := c.Upload(ctx(), "demo", "sdk-test/big.bin", tmp, ChunkedUploadOptions{
 		SessionID: "RESUME",
 		OnProgress: func(done, total int) {
 			progress = append(progress, done)
@@ -283,17 +283,17 @@ func TestUploadTokenAndOps(t *testing.T) {
 	m := newMock()
 	c := newTestClient(m)
 
-	tok, err := c.UploadToken(ctx(), "qiniu", "agent-resume", "tmp/x.png", UploadTokenOptions{StorageType: "infrequent"})
+	tok, err := c.UploadToken(ctx(), "agent-resume", "tmp/x.png", UploadTokenOptions{StorageType: "infrequent"})
 	if err != nil || tok.Token != "UPTOKEN" || tok.Provider != "qiniu" {
 		t.Fatalf("UploadToken = %+v, %v", tok, err)
 	}
-	if err := c.Copy(ctx(), Ref{Provider: "demo", Bucket: "demo", Key: "a.txt"}, Ref{Provider: "demo", Bucket: "demo", Key: "b.txt"}); err != nil {
+	if err := c.Copy(ctx(), Ref{Bucket: "demo", Key: "a.txt"}, Ref{Bucket: "demo", Key: "b.txt"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Move(ctx(), Ref{Provider: "demo", Bucket: "demo", Key: "a.txt"}, Ref{Provider: "demo", Bucket: "demo", Key: "b.txt"}); err != nil {
+	if err := c.Move(ctx(), Ref{Bucket: "demo", Key: "a.txt"}, Ref{Bucket: "demo", Key: "b.txt"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Delete(ctx(), "demo", "demo", "sdk-test/"); err != nil {
+	if err := c.Delete(ctx(), "demo", "sdk-test/"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -301,7 +301,7 @@ func TestUploadTokenAndOps(t *testing.T) {
 func TestAPIError(t *testing.T) {
 	m := newMock()
 	c := newTestClient(m)
-	_, err := c.Stat(ctx(), "demo", "demo", "missing.txt")
+	_, err := c.Stat(ctx(), "demo", "missing.txt")
 	var ae *APIError
 	if !errors.As(err, &ae) {
 		t.Fatalf("want *APIError, got %T: %v", err, err)
@@ -312,8 +312,8 @@ func TestAPIError(t *testing.T) {
 }
 
 func TestParseRef(t *testing.T) {
-	r, err := ParseRef("demo/demo/a/b.txt")
-	if err != nil || r.Provider != "demo" || r.Bucket != "demo" || r.Key != "a/b.txt" {
+	r, err := ParseRef("demo/a/b.txt")
+	if err != nil || r.Bucket != "demo" || r.Key != "a/b.txt" {
 		t.Fatalf("ParseRef = %+v, %v", r, err)
 	}
 	if _, err := ParseRef("bad"); err == nil {

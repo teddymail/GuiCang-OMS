@@ -58,6 +58,9 @@ export interface ProviderConfig {
 export interface BucketConfig {
   name: string;
   provider: string;
+  // remote_name 是云厂商真实桶名;留空则等于 name(如名称 qiniu-agent-resume、
+  // 真实桶名 agent-resume)。name 全局唯一,API 只认 name。
+  remote_name?: string;
   domain?: string;
   private?: boolean;
   allowed_referers?: string[];
@@ -181,14 +184,14 @@ export async function login(username: string, password: string): Promise<LoginRe
   return result;
 }
 
-// escapeObject builds the encoded "provider/bucket/key..." path suffix
-// shared by the file management endpoints.
-export function escapeObject(provider: string, bucket: string, key: string): string {
-  return [provider, bucket, ...key.split("/").map(encodeURIComponent)].join("/");
+// escapeObject builds the encoded "bucket/key..." path suffix shared by
+// the file management endpoints. Buckets are globally unique, so the
+// provider is never part of the API surface.
+export function escapeObject(bucket: string, key: string): string {
+  return [bucket, ...key.split("/").map(encodeURIComponent)].join("/");
 }
 
 export async function mintURL(
-  provider: string,
   bucket: string,
   key: string,
   expiresSeconds?: number,
@@ -198,7 +201,7 @@ export async function mintURL(
   if (expiresSeconds) q.set("expires", String(expiresSeconds));
   if (download) q.set("download", "1");
   const qs = q.toString();
-  const data = await api<{ url: string }>(`/url/${escapeObject(provider, bucket, key)}${qs ? `?${qs}` : ""}`);
+  const data = await api<{ url: string }>(`/url/${escapeObject(bucket, key)}${qs ? `?${qs}` : ""}`);
   return data.url;
 }
 
@@ -215,13 +218,12 @@ export async function listProviderBuckets(provider: string): Promise<BucketInfo[
 }
 
 export interface ObjectRef {
-  provider: string;
   bucket: string;
   key: string;
 }
 
-export async function createFolder(provider: string, bucket: string, key: string): Promise<{ object: ObjectInfo }> {
-  return api(`/folders/${escapeObject(provider, bucket, key)}`, { method: "PUT" });
+export async function createFolder(bucket: string, key: string): Promise<{ object: ObjectInfo }> {
+  return api(`/folders/${escapeObject(bucket, key)}`, { method: "PUT" });
 }
 
 export async function copyObject(src: ObjectRef, dst: ObjectRef): Promise<{ copied: number }> {

@@ -213,15 +213,14 @@ paths:
                   deleted: { type: string }
         "404":
           $ref: "#/components/responses/NotFound"
-  /api/v1/buckets/{provider}/{bucket}/files:
+  /api/v1/buckets/{bucket}/files:
     get:
       tags: [Files]
       summary: 文件/文件夹列表（前缀 + 分页）
       operationId: listFiles
       security: [{ AdminToken: [] }]
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string } }
-        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: prefix, in: query, required: false, schema: { type: string }, description: 前缀定位目录，如 qiniu测试/ }
         - { name: folder, in: query, required: false, schema: { type: integer, enum: [0, 1], default: 0 }, description: 1=目录视图，只返回该层文件与文件夹 }
         - { name: marker, in: query, required: false, schema: { type: string }, description: 分页游标 }
@@ -233,10 +232,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/FileListResult" }
 
-  /api/v1/files/{provider}/{bucket}/{key}:
+  /api/v1/files/{bucket}/{key}:
     parameters:
       - { name: provider, in: path, required: true, schema: { type: string } }
-      - { name: bucket, in: path, required: true, schema: { type: string } }
+      - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
       - { name: key, in: path, required: true, style: simple, schema: { type: string }, description: 对象路径，可含多级目录，需一次 URL 编码 }
     put:
       tags: [Upload]
@@ -294,15 +293,14 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-  /api/v1/meta/{provider}/{bucket}/{key}:
+  /api/v1/meta/{bucket}/{key}:
     get:
       tags: [Files]
       summary: 对象元数据（Stat）
       operationId: statFile
       security: [{ AdminToken: [] }]
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string } }
-        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string } }
       responses:
         "200":
@@ -314,15 +312,14 @@ paths:
                 properties:
                   object: { $ref: "#/components/schemas/ObjectInfo" }
 
-  /api/v1/relay/{provider}/{bucket}/{key}:
+  /api/v1/relay/{bucket}/{key}:
     get:
       tags: [Download]
       summary: 网关中转流式下载（支持 Range，需 admin Token）
       operationId: relayFile
       security: [{ AdminToken: [] }]
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string } }
-        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string } }
         - { name: Range, in: header, required: false, schema: { type: string }, description: 字节范围，如 bytes=0-1023 }
       responses:
@@ -333,15 +330,14 @@ paths:
         "206":
           description: 部分内容（Range）
 
-  /api/v1/url/{provider}/{bucket}/{key}:
+  /api/v1/url/{bucket}/{key}:
     get:
       tags: [Download]
       summary: 生成网关签名下载链接
       operationId: mintURL
       security: [{ AdminToken: [] }]
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string } }
-        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string } }
         - { name: expires, in: query, required: false, schema: { type: integer, description: 有效期秒数，默认 default_ttl } }
         - { name: download, in: query, required: false, schema: { type: integer, enum: [1] } }
@@ -448,15 +444,14 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
-  /api/v1/folders/{provider}/{bucket}/{key}:
+  /api/v1/folders/{bucket}/{key}:
     put:
       tags: [Files]
       summary: 创建空文件夹（key 以 / 结尾）
       operationId: createFolder
       security: [{ AdminToken: [] }]
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string } }
-        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: bucket, in: path, required: true, schema: { type: string }, description: 系统内全局唯一的 bucket 名（服务商在网关内部解析） }
         - { name: key, in: path, required: true, schema: { type: string }, description: 以 / 结尾，如 docs/ }
       responses:
         "200":
@@ -574,7 +569,7 @@ components:
       type: object
       required: [bucket, perms]
       properties:
-        bucket: { type: string, example: "qiniu/agent-resume" }
+        bucket: { type: string, example: "qiniu-agent-resume", description: 系统内全局唯一的 bucket 名 }
         perms:
           type: array
           items: { type: string, enum: [read, write, delete, manage] }
@@ -664,9 +659,9 @@ components:
 
     ObjectRef:
       type: object
-      required: [provider, bucket, key]
+      required: [bucket, key]
       properties:
-        provider: { type: string }
+        bucket: { type: string, example: "qiniu-agent-resume" }
         bucket: { type: string }
         key: { type: string }
 

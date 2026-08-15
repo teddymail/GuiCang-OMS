@@ -6,32 +6,45 @@ import (
 	"sync"
 )
 
-// BucketRoute binds a remote bucket name to the provider instance serving
-// it plus the download domain and privacy policy of that bucket.
+// BucketRoute binds a unique system bucket name to the provider instance
+// serving it plus the download domain and privacy policy of that bucket.
+//
+// The system bucket name (Name) is what API clients see; it must be
+// globally unique across all providers. RemoteName is the real bucket
+// name at the cloud provider, which may differ (e.g. "qiniu-agent-resume"
+// -> "agent-resume") when the admin uses the provider prefix convention.
 type BucketRoute struct {
-	// Key is the composite route identifier "provider/bucket". It is
-	// derived from ProviderName and Name when empty.
-	Key string
+	// Name is the system-wide unique bucket name used by the API.
+	Name string
 	// ProviderName is the provider instance name from configuration,
-	// e.g. "my-qiniu". It is what makes two providers able to host a
-	// bucket with the same remote name.
+	// e.g. "qiniu". It is internal plumbing: API clients never see it.
 	ProviderName string
-	// Name is the remote bucket name as known by the cloud provider.
-	Name     string
-	Provider Provider
-	Domain   string // optional public download domain (used for URL signing)
-	Private  bool   // sign upstream download URLs with a deadline
+	// RemoteName is the real bucket name at the cloud provider. Empty
+	// means Name is also the remote name.
+	RemoteName string
+	Provider   Provider
+	Domain     string // optional public download domain (used for URL signing)
+	Private    bool   // sign upstream download URLs with a deadline
 	// AllowedReferers optionally restricts hotlinking for public buckets.
 	// Patterns are hostnames; a leading "*." also matches subdomains.
 	AllowedReferers []string
 }
 
-// Registry resolves composite "provider/bucket" identifiers to provider
-// instances. It is the extension point for connecting multiple cloud OSS
-// providers side by side.
+// Remote returns the remote bucket name to use in provider calls.
+func (r BucketRoute) Remote() string {
+	if r.RemoteName != "" {
+		return r.RemoteName
+	}
+	return r.Name
+}
+
+// Registry resolves unique bucket names to provider instances. Bucket
+// names are globally unique across all providers (enforced by
+// Register/Reset), so callers only ever need the bucket name; the
+// provider is resolved internally.
 type Registry struct {
 	mu        sync.RWMutex
-	buckets   map[string]BucketRoute
+	buckets   map[string]BucketRoute // unique bucket name -> route
 	providers map[string]Provider
 }
 
@@ -43,7 +56,7 @@ func NewRegistry() *Registry {
 	}
 }
 
-// Register binds bucket to a provider.
+// Register binds a bucket to a provider.
 func (r *Registry) Register(route BucketRoute) error {
 	if route.Name == "" {
 		return fmt.Errorf("bucket name must not be empty")
@@ -54,10 +67,12 @@ func (r *Registry) Register(route BucketRoute) error {
 	if route.ProviderName == "" {
 		return fmt.Errorf("bucket %q has no provider name", route.Name)
 	}
-	route.Key = route.ProviderName + "/" + route.Name
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.buckets[route.Key] = route
+	if existing, ok := r.buckets[route.Name]; ok {
+		return fmt.Errorf("bucket name %q is already bound to provider %q", route.Name, existing.ProviderName)
+	}
+	r.buckets[route.Name] = route
 	if _, ok := r.providers[route.ProviderName]; !ok {
 		r.providers[route.ProviderName] = route.Provider
 	}
@@ -77,14 +92,16 @@ func (r *Registry) Reset(routes []BucketRoute) error {
 		if routes[i].ProviderName == "" {
 			return fmt.Errorf("bucket %q has no provider name", routes[i].Name)
 		}
-		routes[i].Key = routes[i].ProviderName + "/" + routes[i].Name
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	next := make(map[string]BucketRoute, len(routes))
 	providers := make(map[string]Provider, len(routes))
 	for _, rt := range routes {
-		next[rt.Key] = rt
+		if existing, ok := next[rt.Name]; ok {
+			return fmt.Errorf("bucket name %q is already bound to provider %q", rt.Name, existing.ProviderName)
+		}
+		next[rt.Name] = rt
 		if _, ok := providers[rt.ProviderName]; !ok {
 			providers[rt.ProviderName] = rt.Provider
 		}
@@ -94,11 +111,11 @@ func (r *Registry) Reset(routes []BucketRoute) error {
 	return nil
 }
 
-// Bucket returns the route for a provider and remote bucket name.
-func (r *Registry) Bucket(provider, name string) (BucketRoute, bool) {
+// Bucket returns the route for a unique bucket name.
+func (r *Registry) Bucket(name string) (BucketRoute, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	route, ok := r.buckets[provider+"/"+name]
+	route, ok := r.buckets[name]
 	return route, ok
 }
 
@@ -133,7 +150,7 @@ func (r *Registry) RegisterProvider(name string, p Provider) {
 	r.providers[name] = p
 }
 
-// Buckets returns all registered routes sorted by the composite key.
+// Buckets returns all registered routes sorted by bucket name.
 func (r *Registry) Buckets() []BucketRoute {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -141,6 +158,6 @@ func (r *Registry) Buckets() []BucketRoute {
 	for _, route := range r.buckets {
 		out = append(out, route)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }

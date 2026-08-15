@@ -98,7 +98,7 @@ class TestClient(unittest.TestCase):
             assert json.loads(req.data) == {"username": "admin", "password": "pw"}
             return gw.json(200, {"token": "T123", "expires_at": "2030-01-01T00:00:00Z"})
 
-        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/buckets/demo/demo/files")
+        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/buckets/demo/files")
         def list_files(req):
             return gw.json(200, {"items": [{"key": "sdk-test/a.txt", "size": 123}], "marker": ""})
 
@@ -130,26 +130,26 @@ class TestClient(unittest.TestCase):
         def complete(req):
             return gw.json(200, {"object": {"key": "sdk-test/big.bin", "size": 123}})
 
-        @gw.handle("PUT", "http://127.0.0.1:8080/api/v1/files/demo/demo/")
+        @gw.handle("PUT", "http://127.0.0.1:8080/api/v1/files/demo/")
         def put_file(req):
-            key = urllib.parse.unquote(req.full_url.split("/api/v1/files/demo/demo/")[1])
+            key = urllib.parse.unquote(req.full_url.split("/api/v1/files/demo/")[1])
             gw.obj_store[key] = req.data
             return gw.json(200, {"object": {"key": key, "size": len(req.data)}})
 
-        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/url/demo/demo/")
+        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/url/demo/")
         def mint_url(req):
-            key = req.full_url.split("/api/v1/url/demo/demo/")[1]
-            return gw.json(200, {"url": "http://127.0.0.1:8080/api/v1/files/demo/demo/" + key + "?exp=1&sig=x",
-                                 "resource": "/api/v1/files/demo/demo/" + key,
+            key = req.full_url.split("/api/v1/url/demo/")[1]
+            return gw.json(200, {"url": "http://127.0.0.1:8080/api/v1/files/demo/" + key + "?exp=1&sig=x",
+                                 "resource": "/api/v1/files/demo/" + key,
                                  "expires_at": "2030-01-01T00:00:00Z"})
 
-        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/files/demo/demo/")
+        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/files/demo/")
         def download(req):
             req = getattr(req, "full_url", req)
-            key = urllib.parse.unquote(req.split("/api/v1/files/demo/demo/")[1].split("?")[0])
+            key = urllib.parse.unquote(req.split("/api/v1/files/demo/")[1].split("?")[0])
             return FakeResponse(200, gw.obj_store.get(key, b""))
 
-        @gw.handle("DELETE", "http://127.0.0.1:8080/api/v1/files/demo/demo/")
+        @gw.handle("DELETE", "http://127.0.0.1:8080/api/v1/files/demo/")
         def delete(req):
             return FakeResponse(204, b"")
 
@@ -165,18 +165,18 @@ class TestClient(unittest.TestCase):
         def move_op(req):
             return gw.json(200, {})
 
-        @gw.handle("PUT", "http://127.0.0.1:8080/api/v1/folders/demo/demo/")
+        @gw.handle("PUT", "http://127.0.0.1:8080/api/v1/folders/demo/")
         def create_folder(req):
-            key = req.full_url.split("/api/v1/folders/demo/demo/")[1]
+            key = req.full_url.split("/api/v1/folders/demo/")[1]
             return gw.json(200, {"object": {"key": key, "size": 0}})
 
-        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/meta/demo/demo/missing.txt")
+        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/meta/demo/missing.txt")
         def stat_missing(req):
             raise FakeHTTPError(404, json.dumps({"error": "object not found"}).encode("utf-8"))
 
     def test_escape_segments(self):
-        got = Client._escape("demo", "demo", "中文 目录/a b.txt")
-        want = "demo/demo/%E4%B8%AD%E6%96%87%20%E7%9B%AE%E5%BD%95/a%20b.txt"
+        got = Client._escape("demo", "中文 目录/a b.txt")
+        want = "demo/%E4%B8%AD%E6%96%87%20%E7%9B%AE%E5%BD%95/a%20b.txt"
         self.assertEqual(got, want)
 
     def test_login(self):
@@ -186,7 +186,7 @@ class TestClient(unittest.TestCase):
 
     def test_list(self):
         self.assertEqual(self.c.list_buckets()[0]["name"], "demo")
-        items = self.c.list_files("demo", "demo", prefix="sdk-test/", folder=True)["items"]
+        items = self.c.list_files("demo", prefix="sdk-test/", folder=True)["items"]
         self.assertEqual(items[0]["key"], "sdk-test/a.txt")
 
     def test_upload_direct_chinese_key(self):
@@ -194,7 +194,7 @@ class TestClient(unittest.TestCase):
             f.write(b"data")
             path = f.name
         try:
-            obj = self.c.upload_direct("demo", "demo", "中文 目录/a b.txt", path, mime_type="text/plain")
+            obj = self.c.upload_direct("demo", "中文 目录/a b.txt", path, mime_type="text/plain")
         finally:
             os.unlink(path)
         self.assertEqual(obj["key"], "中文 目录/a b.txt")
@@ -202,11 +202,11 @@ class TestClient(unittest.TestCase):
 
     def test_mint_url_and_download(self):
         self.gw.obj_store["a.txt"] = b"hello"
-        info = self.c.mint_url("demo", "demo", "a.txt", download=True)
+        info = self.c.mint_url("demo", "a.txt", download=True)
         self.assertEqual(set(info), {"url", "resource", "expires_at"})
         dest = tempfile.mktemp(suffix=".txt")
         try:
-            self.c.download("demo", "demo", "a.txt", dest)
+            self.c.download("demo", "a.txt", dest)
             with open(dest, "rb") as f:
                 self.assertEqual(f.read(), b"hello")
         finally:
@@ -218,7 +218,7 @@ class TestClient(unittest.TestCase):
             path = f.name
         progress = []
         try:
-            self.c.upload("demo", "demo", "sdk-test/big.bin", path, chunk_size=CHUNK,
+            self.c.upload("demo", "sdk-test/big.bin", path, chunk_size=CHUNK,
                           session_id="RESUME", on_progress=lambda d, t: progress.append((d, t)))
         finally:
             os.unlink(path)
@@ -227,19 +227,19 @@ class TestClient(unittest.TestCase):
         self.assertEqual(progress, [(2, 2)])
 
     def test_upload_token(self):
-        tok = self.c.upload_token("qiniu", "agent-resume", "tmp/x.png", storage_type="infrequent")
+        tok = self.c.upload_token("agent-resume", "tmp/x.png", storage_type="infrequent")
         self.assertEqual(tok["token"], "UPTOKEN")
 
     def test_copy_move_folder_delete(self):
         self.c.copy("demo/demo/a.txt", {"provider": "demo", "bucket": "demo", "key": "b.txt"})
         self.c.move({"provider": "demo", "bucket": "demo", "key": "a.txt"}, "demo/demo/b.txt")
-        obj = self.c.create_folder("demo", "demo", "newdir")
+        obj = self.c.create_folder("demo", "newdir")
         self.assertEqual(obj["object"]["key"], "newdir/")
-        self.c.delete("demo", "demo", "sdk-test/")
+        self.c.delete("demo", "sdk-test/")
 
     def test_api_error(self):
         with self.assertRaises(ApiError) as cm:
-            self.c.stat("demo", "demo", "missing.txt")
+            self.c.stat("demo", "missing.txt")
         self.assertEqual(cm.exception.status, 404)
         self.assertIn("object not found", cm.exception.message)
 

@@ -5,8 +5,11 @@
 用法：
     from fileservice import Client
     c = Client(base_url="http://127.0.0.1:8080", token="sk_your-app-key"  # 或 admin token)
-    c.upload("qiniu", "agent-resume", "a/b.png", "b.png")
-    url = c.mint_url("qiniu", "agent-resume", "a/b.png")["url"]
+    c.upload("qiniu-agent-resume", "a/b.png", "b.png")
+    url = c.mint_url("qiniu-agent-resume", "a/b.png")["url"]
+
+bucket 参数是系统内全局唯一的名称（建议格式：服务商-真实桶名），
+服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯。
 """
 from __future__ import annotations
 
@@ -99,7 +102,6 @@ class Client:
 
     def list_files(
         self,
-        provider: str,
         bucket: str,
         prefix: str = "",
         folder: bool = True,
@@ -110,19 +112,19 @@ class Client:
         q = {"prefix": prefix, "folder": "1" if folder else "0", "limit": str(limit)}
         if marker:
             q["marker"] = marker
-        path = f"/api/v1/buckets/{provider}/{bucket}/files?{urllib.parse.urlencode(q)}"
+        path = f"/api/v1/buckets/{bucket}/files?{urllib.parse.urlencode(q)}"
         return self._request("GET", path)
 
-    def stat(self, provider: str, bucket: str, key: str) -> Dict[str, Any]:
-        return self._request("GET", f"/api/v1/meta/{self._escape(provider, bucket, key)}")["object"]
+    def stat(self, bucket: str, key: str) -> Dict[str, Any]:
+        return self._request("GET", f"/api/v1/meta/{self._escape(bucket, key)}")["object"]
 
-    def delete(self, provider: str, bucket: str, key: str) -> Dict[str, Any]:
+    def delete(self, bucket: str, key: str) -> Dict[str, Any]:
         """删除文件；key 以 / 结尾时递归删除文件夹。"""
-        return self._request("DELETE", f"/api/v1/files/{self._escape(provider, bucket, key)}")
+        return self._request("DELETE", f"/api/v1/files/{self._escape(bucket, key)}")
 
-    def create_folder(self, provider: str, bucket: str, folder: str) -> Dict[str, Any]:
+    def create_folder(self, bucket: str, folder: str) -> Dict[str, Any]:
         folder = folder if folder.endswith("/") else folder + "/"
-        return self._request("PUT", f"/api/v1/folders/{self._escape(provider, bucket, folder)}")
+        return self._request("PUT", f"/api/v1/folders/{self._escape(bucket, folder)}")
 
     def copy(self, src, dst) -> Dict[str, Any]:
         return self._request("POST", "/api/v1/ops/copy", data={"src": self._ref(src), "dst": self._ref(dst)})
@@ -134,7 +136,6 @@ class Client:
 
     def mint_url(
         self,
-        provider: str,
         bucket: str,
         key: str,
         expires: Optional[int] = None,
@@ -147,11 +148,11 @@ class Client:
         if download:
             q["download"] = "1"
         qs = ("?" + urllib.parse.urlencode(q)) if q else ""
-        return self._request("GET", f"/api/v1/url/{self._escape(provider, bucket, key)}{qs}")
+        return self._request("GET", f"/api/v1/url/{self._escape(bucket, key)}{qs}")
 
-    def download(self, provider: str, bucket: str, key: str, dest: str, expires: Optional[int] = None) -> str:
+    def download(self, bucket: str, key: str, dest: str, expires: Optional[int] = None) -> str:
         """生成签名链接并下载到本地文件，返回 dest 路径。"""
-        url = self.mint_url(provider, bucket, key, expires=expires)["url"]
+        url = self.mint_url(bucket, key, expires=expires)["url"]
         with urllib.request.urlopen(url, timeout=self.timeout) as resp, open(dest, "wb") as f:
             while True:
                 chunk = resp.read(1024 * 1024)
@@ -164,7 +165,6 @@ class Client:
 
     def upload_direct(
         self,
-        provider: str,
         bucket: str,
         key: str,
         file_path: str,
@@ -178,11 +178,10 @@ class Client:
             headers[f"x-fs-meta-{k}"] = v
         with open(file_path, "rb") as f:
             body = f.read()
-        return self._request("PUT", f"/api/v1/files/{self._escape(provider, bucket, key)}", data=body, headers=headers, raw=True)["object"]
+        return self._request("PUT", f"/api/v1/files/{self._escape(bucket, key)}", data=body, headers=headers, raw=True)["object"]
 
     def upload(
         self,
-        provider: str,
         bucket: str,
         key: str,
         file_path: str,
@@ -198,7 +197,7 @@ class Client:
             "POST",
             "/api/v1/upload/sessions",
             data={
-                "bucket": f"{provider}/{bucket}",
+                "bucket": bucket,
                 "key": key,
                 "total_size": total,
                 "chunk_size": chunk_size,
@@ -222,7 +221,6 @@ class Client:
 
     def upload_token(
         self,
-        provider: str,
         bucket: str,
         key: str,
         expires_seconds: int = 900,
@@ -233,7 +231,7 @@ class Client:
             "POST",
             "/api/v1/upload-tokens",
             data={
-                "bucket": f"{provider}/{bucket}",
+                "bucket": bucket,
                 "key": key,
                 "expires_seconds": expires_seconds,
                 "storage_type": storage_type,
@@ -243,10 +241,10 @@ class Client:
     # ---------- 辅助 ----------
 
     @staticmethod
-    def _escape(provider: str, bucket: str, key: str) -> str:
+    def _escape(bucket: str, key: str) -> str:
         # key 按 "/" 分段分别编码，保留目录层级（整体编码会把 "/" 变成 %2F，
         # 网关路由 {key...} 无法正确还原目录结构）。
-        parts = [provider, bucket]
+        parts = [bucket]
         parts.extend(part for part in key.split("/"))
         return "/".join(urllib.parse.quote(part, safe="") for part in parts)
 
@@ -254,8 +252,6 @@ class Client:
     def _ref(ref) -> Dict[str, str]:
         if isinstance(ref, dict):
             return ref
-        # 兼容 "provider/bucket/key" 字符串
-        parts = ref.split("/", 2)
-        if len(parts) != 3:
-            raise ValueError("ref must be a dict or 'provider/bucket/key' string")
-        return {"provider": parts[0], "bucket": parts[1], "key": parts[2]}
+        # 兼容 "bucket/key" 字符串
+        bucket, key = ref.split("/", 1)
+        return {"bucket": bucket, "key": key}

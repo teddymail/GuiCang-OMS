@@ -169,6 +169,7 @@ export default function ProvidersPage() {
     const next: BucketConfig = {
       name: values.name,
       provider: bucketProvider,
+      remote_name: values.remote_name?.trim() || undefined,
       domain: values.domain,
       private: values.private === undefined ? true : values.private,
       allowed_referers: values.allowed_referers,
@@ -208,6 +209,7 @@ export default function ProvidersPage() {
 
   const bucketColumns = (providerName: string): ColumnsType<BucketConfig> => [
     { title: "Bucket 名称", dataIndex: "name", width: 200, render: (v: string) => <Typography.Text strong>{v}</Typography.Text> },
+    { title: "真实桶名", dataIndex: "remote_name", width: 160, render: (v: string, b) => <Typography.Text code>{v || b.name}</Typography.Text> },
     { title: "下载域名", dataIndex: "domain", ellipsis: true, render: (v?: string) => v || "-" },
     { title: "私密", dataIndex: "private", width: 90, render: (v?: boolean) => (v === false ? <Tag color="green">公开</Tag> : <Tag color="red">私有</Tag>) },
     {

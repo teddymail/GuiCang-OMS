@@ -213,15 +213,15 @@ func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // requirePerm denies the request unless the principal is the admin or
-// the app key grants perm on provider/bucket.
-func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, perm, provider, bucket string) bool {
+// the app key grants perm on the bucket.
+func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, perm, bucket string) bool {
 	p, _ := r.Context().Value(principalKey{}).(principal)
 	if p.admin {
 		return true
 	}
-	if p.key != nil && p.key.Allows(perm, provider, bucket) {
+	if p.key != nil && p.key.Allows(perm, bucket) {
 		return true
 	}
-	writeError(w, http.StatusForbidden, "permission denied: key has no "+perm+" on "+provider+"/"+bucket)
+	writeError(w, http.StatusForbidden, "permission denied: key has no "+perm+" on "+bucket)
 	return false
 }

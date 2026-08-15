@@ -31,7 +31,7 @@ export default function BucketsPage() {
       title: "操作",
       width: 140,
       render: (_: unknown, row: Bucket) => (
-        <a onClick={() => navigate(`/buckets/${encodeURIComponent(row.provider)}/${encodeURIComponent(row.name)}`)}>
+        <a onClick={() => navigate(`/buckets/${encodeURIComponent(row.name)}`)}>
           进入文件管理
         </a>
       ),

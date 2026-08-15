@@ -6,11 +6,11 @@ import { mintURL } from "../api/client";
 // 同一会话内缓存签名预览链接,避免网格滚动时重复发请求。
 const previewUrlCache = new Map<string, string>();
 
-function signedPreviewUrl(provider: string, bucket: string, key: string): Promise<string | null> {
-  const cacheKey = `${provider}/${bucket}/${key}`;
+function signedPreviewUrl(bucket: string, key: string): Promise<string | null> {
+  const cacheKey = `${bucket}/${key}`;
   const hit = previewUrlCache.get(cacheKey);
   if (hit) return Promise.resolve(hit);
-  return mintURL(provider, bucket, key)
+  return mintURL(bucket, key)
     .then((u) => {
       previewUrlCache.set(cacheKey, u);
       return u;
@@ -18,19 +18,19 @@ function signedPreviewUrl(provider: string, bucket: string, key: string): Promis
     .catch(() => null);
 }
 
-export default function ImageThumb({ provider, bucket, objectKey, name }: { provider: string; bucket: string; objectKey: string; name: string }) {
+export default function ImageThumb({ bucket, objectKey, name }: { bucket: string; objectKey: string; name: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     let alive = true;
     // 签名链接由网关本地生成,毫秒级;模块级缓存保证重复渲染不重复请求。
-    signedPreviewUrl(provider, bucket, objectKey).then((u) => {
+    signedPreviewUrl(bucket, objectKey).then((u) => {
       if (alive && u) setUrl(u);
     });
     return () => {
       alive = false;
     };
-  }, [provider, bucket, objectKey]);
+  }, [bucket, objectKey]);
   return (
     <div
       ref={ref}

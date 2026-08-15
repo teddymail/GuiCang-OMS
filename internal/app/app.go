@@ -84,9 +84,14 @@ func buildRoutes(providers map[string]provider.Provider, buckets []config.Bucket
 		if !ok {
 			return nil, fmt.Errorf("bucket %q: provider %q is not defined", b.Name, b.Provider)
 		}
+		remote := b.RemoteName
+		if remote == "" {
+			remote = b.Name
+		}
 		routes = append(routes, provider.BucketRoute{
 			ProviderName:    b.Provider,
 			Name:            b.Name,
+			RemoteName:      b.RemoteName,
 			Provider:        prov,
 			Domain:          b.Domain,
 			Private:         b.IsPrivate(),
@@ -94,7 +99,7 @@ func buildRoutes(providers map[string]provider.Provider, buckets []config.Bucket
 		})
 		if b.Domain != "" {
 			if d, ok := prov.(provider.BucketDomainer); ok {
-				d.SetBucketDomain(b.Name, b.Domain)
+				d.SetBucketDomain(remote, b.Domain)
 			}
 		}
 	}

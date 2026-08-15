@@ -34,10 +34,10 @@
 
 ### 2.1 标识规则
 
-- **bucket 标识**：`服务商/bucket` 复合形式（如 `qiniu/agent-resume`、`demo/demo`），同一远程 bucket 名可在不同服务商下并存。
+- **bucket 标识**：系统内**全局唯一**的名称（建议格式：`服务商-真实桶名`，如 `qiniu-agent-resume`、`demo`）。服务商在网关内部解析，上游调用时**只需要 bucket，不需要知道底层服务商**；配置里用 `remote_name` 记录云厂商真实桶名（留空则等于名称）。
 - **key（对象路径）**：支持任意层级，如 `dir/sub/file.png`。放在 URL 路径中的 key 段需要做 **一次** URL 编码
   （中文、空格等），网关侧会原样解码后再操作云厂商对象。
-  - 例如 key = `qiniu测试/111.png` → 路径写成 `/api/v1/files/qiniu/agent-resume/qiniu%E6%B5%8B%E8%AF%95/111.png`；
+  - 例如 bucket=`qiniu-agent-resume`、key = `qiniu测试/111.png` → 路径写成 `/api/v1/files/qiniu-agent-resume/qiniu%E6%B5%8B%E8%AF%95/111.png`；
   - 不要在 key 中再编码 `%`（会导致二次编码，签名校验失败）。
 - **文件夹**：key 以 `/` 结尾即视为目录（如 `docs/`）。
 
@@ -114,7 +114,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/admin/login \
   "name": "订单系统",
   "enabled": true,
   "buckets": [
-    { "bucket": "qiniu/agent-resume", "perms": ["read", "write"] },
+    { "bucket": "qiniu-agent-resume", "perms": ["read", "write"] },
     { "bucket": "aliyun/ali-bucket", "perms": ["read"] }
   ],
   "expires_at": "2027-01-01T00:00:00Z"
@@ -144,21 +144,21 @@ curl -X POST http://127.0.0.1:8080/api/v1/admin/login \
 ```bash
 # 列表（需要 read）
 curl -H "Authorization: Bearer sk_xxxx" \
-  "http://127.0.0.1:8080/api/v1/buckets/qiniu/agent-resume/files?prefix=docs/"
+  "http://127.0.0.1:8080/api/v1/buckets/qiniu-agent-resume/files?prefix=docs/"
 
 # 直传（需要 write）
 curl -X PUT -H "Authorization: Bearer sk_xxxx" \
   -H 'Content-Type: image/jpeg' --data-binary @photo.jpg \
-  "http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg"
+  "http://127.0.0.1:8080/api/v1/files/qiniu-agent-resume/photo.jpg"
 
 # 直传凭证（需要 write）：拿云厂商上传令牌给公网客户端
 curl -X POST -H "Authorization: Bearer sk_xxxx" \
   -H 'Content-Type: application/json' \
-  -d '{"bucket":"qiniu/agent-resume","key":"uploads/photo.jpg","expires_seconds":3600}' \
+  -d '{"bucket":"qiniu-agent-resume","key":"uploads/photo.jpg","expires_seconds":3600}' \
   "http://127.0.0.1:8080/api/v1/upload-tokens"
 ```
 
-权限不足时返回 `403 {"error": "permission denied: key has no <perm> on <provider>/<bucket>"}`；
+权限不足时返回 `403 {"error": "permission denied: key has no <perm> on <bucket>"}`；
 密钥被停用 / 过期 / 删除后返回 `401`。
 
 ---
@@ -167,7 +167,7 @@ curl -X POST -H "Authorization: Bearer sk_xxxx" \
 
 ### 4.1 直传（原始字节流，推荐服务端使用）
 
-`PUT /api/v1/files/{provider}/{bucket}/{key}`
+`PUT /api/v1/files/{bucket}/{key}`
 
 - 请求体：文件原始字节（`--data-binary @file`）
 - 请求头：
@@ -192,7 +192,7 @@ curl -X POST -H "Authorization: Bearer sk_xxxx" \
 ```
 
 ```bash
-curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg' \
+curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu-agent-resume/photo.jpg' \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: image/jpeg' \
   --data-binary @photo.jpg
@@ -200,7 +200,7 @@ curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg' \
 
 ### 4.2 直传（multipart 表单）
 
-`POST /api/v1/files/{provider}/{bucket}/{key}`
+`POST /api/v1/files/{bucket}/{key}`
 
 - 表单字段：`file`（文件）、`mime_type`（可选覆盖类型）
 - 响应同上 `{"object": {...}}`
@@ -219,7 +219,7 @@ curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg' \
 
 ```json
 {
-  "bucket": "qiniu/agent-resume",
+  "bucket": "qiniu-agent-resume",
   "key": "upload/photo.png",
   "expires_seconds": 3600,
   "storage_type": "standard"
@@ -245,7 +245,7 @@ curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg' \
 
 ### 5.1 生成签名链接（管理端）
 
-`GET /api/v1/url/{provider}/{bucket}/{key}`
+`GET /api/v1/url/{bucket}/{key}`
 
 查询参数：
 
@@ -258,15 +258,15 @@ curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg' \
 
 ```json
 {
-  "url": "http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg?download=1&exp=1786649600&sig=<hex>",
-  "resource": "/api/v1/files/qiniu/agent-resume/photo.jpg",
+  "url": "http://127.0.0.1:8080/api/v1/files/qiniu-agent-resume/photo.jpg?download=1&exp=1786649600&sig=<hex>",
+  "resource": "/api/v1/files/qiniu-agent-resume/photo.jpg",
   "expires_at": "2026-08-14T03:33:20Z"
 }
 ```
 
 ### 5.2 使用签名链接下载
 
-`GET /api/v1/files/{provider}/{bucket}/{key}?exp=...&sig=...`
+`GET /api/v1/files/{bucket}/{key}?exp=...&sig=...`
 
 - 网关校验签名（过期 / 篡改 / `bind_ip` 开启时 IP 不匹配 → 403）；
 - 通过后 **302 重定向**到云厂商**短时**私有 URL（有效期 `auth.upstream_ttl`），客户端直连 CDN 下载；
@@ -279,7 +279,7 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ### 5.3 网关中转下载（可选）
 
-`GET /api/v1/relay/{provider}/{bucket}/{key}`（需 admin Token）
+`GET /api/v1/relay/{bucket}/{key}`（需 admin Token）
 
 - 文件经网关流式转发（不缓冲内存），支持 HTTP `Range`（视频拖动/断点下载）；
 - 适合网关与云厂商同内网、客户端无法直连 CDN 的场景。
@@ -290,7 +290,7 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ### 6.1 列表
 
-`GET /api/v1/buckets/{provider}/{bucket}/files`
+`GET /api/v1/buckets/{bucket}/files`
 
 查询参数：
 
@@ -327,13 +327,13 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ### 6.2 元数据
 
-`GET /api/v1/meta/{provider}/{bucket}/{key}` → `{"object": {...}}`
+`GET /api/v1/meta/{bucket}/{key}` → `{"object": {...}}`
 
 对象字段见 §10 数据模型。
 
 ### 6.3 删除
 
-- 文件：`DELETE /api/v1/files/{provider}/{bucket}/{key}` → `{"deleted": "photo.jpg"}`
+- 文件：`DELETE /api/v1/files/{bucket}/{key}` → `{"deleted": "photo.jpg"}`
 - 文件夹（递归）：key 以 `/` 结尾 → `{"deleted_folder": "docs/", "objects": 12}`
 
 ### 6.4 复制 / 移动
@@ -344,8 +344,8 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ```json
 {
-  "src": { "provider": "qiniu", "bucket": "agent-resume", "key": "a.txt" },
-  "dst": { "provider": "qiniu", "bucket": "agent-resume", "key": "docs/b.txt" }
+  "src": { "bucket": "qiniu-agent-resume", "key": "a.txt" },
+  "dst": { "bucket": "qiniu-agent-resume", "key": "docs/b.txt" }
 }
 ```
 
@@ -360,7 +360,7 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ### 6.5 创建文件夹
 
-`PUT /api/v1/folders/{provider}/{bucket}/{key}`（key 必须以 `/` 结尾）
+`PUT /api/v1/folders/{bucket}/{key}`（key 必须以 `/` 结尾）
 
 响应 `200`：`{"object": {...}}`
 
@@ -384,7 +384,7 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ```json
 {
-  "bucket": "qiniu/agent-resume",
+  "bucket": "qiniu-agent-resume",
   "key": "video/big.mp4",
   "total_size": 10737418240,
   "chunk_size": 8388608,
@@ -402,7 +402,7 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 ```json
 {
   "id": "8025ef2b...",
-  "bucket": "qiniu/agent-resume",
+  "bucket": "qiniu-agent-resume",
   "key": "video/big.mp4",
   "total_size": 10737418240,
   "chunk_size": 8388608,
@@ -542,11 +542,11 @@ def api(method, path, data=None, headers=None):
         return json.loads(r.read())
 
 # 列表
-items = api("GET", "/api/v1/buckets/qiniu/agent-resume/files?folder=1")["items"]
+items = api("GET", "/api/v1/buckets/qiniu-agent-resume/files?folder=1")["items"]
 
 # 直传
 with open("photo.jpg", "rb") as f:
-    req = urllib.request.Request(BASE + "/api/v1/files/qiniu/agent-resume/photo.jpg",
+    req = urllib.request.Request(BASE + "/api/v1/files/qiniu-agent-resume/photo.jpg",
                                  data=f.read(), method="PUT")
     req.add_header("Authorization", "Bearer " + TOKEN)
     req.add_header("Content-Type", "image/jpeg")
@@ -554,7 +554,7 @@ with open("photo.jpg", "rb") as f:
         print(json.loads(r.read()))
 
 # 签名下载链接
-url = api("GET", "/api/v1/url/qiniu/agent-resume/photo.jpg")["url"]
+url = api("GET", "/api/v1/url/qiniu-agent-resume/photo.jpg")["url"]
 urllib.request.urlretrieve(url, "downloaded.jpg")
 ```
 

@@ -1,7 +1,7 @@
-// 复制 / 移动 / 重命名弹窗:自持目标服务商、Bucket、文件夹与名称状态,
+// 复制 / 移动 / 重命名弹窗:自持目标 Bucket、文件夹与名称状态,
 // 提交时调用 copy/move 接口,成功后通知父页刷新列表。
 import { useEffect, useState } from "react";
-import { App, Input, Modal, Select, Space, Typography } from "antd";
+import { App, Input, Modal, Select, Typography } from "antd";
 import type { Bucket } from "../api/client";
 import { copyObject, moveObject } from "../api/client";
 
@@ -14,7 +14,6 @@ export interface OpTarget {
 
 export interface CopyMoveModalProps {
   opTarget: OpTarget | null;
-  sourceProvider: string;
   sourceBucket: string;
   buckets: Bucket[];
   defaultFolder: string;
@@ -22,9 +21,8 @@ export interface CopyMoveModalProps {
   onDone: () => void;
 }
 
-export default function CopyMoveModal({ opTarget, sourceProvider, sourceBucket, buckets, defaultFolder, onClose, onDone }: CopyMoveModalProps) {
+export default function CopyMoveModal({ opTarget, sourceBucket, buckets, defaultFolder, onClose, onDone }: CopyMoveModalProps) {
   const { message } = App.useApp();
-  const [dstProvider, setDstProvider] = useState("");
   const [dstBucket, setDstBucket] = useState("");
   const [dstFolder, setDstFolder] = useState("");
   const [dstName, setDstName] = useState("");
@@ -33,11 +31,10 @@ export default function CopyMoveModal({ opTarget, sourceProvider, sourceBucket, 
   // 每次打开时用当前目录预填目标。
   useEffect(() => {
     if (!opTarget) return;
-    setDstProvider(sourceProvider);
     setDstBucket(sourceBucket);
     setDstFolder(defaultFolder);
     setDstName(opTarget.srcName);
-  }, [opTarget, sourceProvider, sourceBucket, defaultFolder]);
+  }, [opTarget, sourceBucket, defaultFolder]);
 
   const confirm = async () => {
     if (!opTarget) return;
@@ -49,9 +46,8 @@ export default function CopyMoveModal({ opTarget, sourceProvider, sourceBucket, 
     const base = dstFolder.trim().replace(/\/+$/, "");
     const folderPart = base ? base + "/" : "";
     const suffix = opTarget.isFolder ? "/" : "";
-    const src = { provider: sourceProvider, bucket: sourceBucket, key: opTarget.srcKey };
+    const src = { bucket: sourceBucket, key: opTarget.srcKey };
     const dst = {
-      provider: opTarget.mode === "rename" ? sourceProvider : dstProvider,
       bucket: opTarget.mode === "rename" ? sourceBucket : dstBucket,
       key: folderPart + name + suffix,
     };
@@ -94,26 +90,16 @@ export default function CopyMoveModal({ opTarget, sourceProvider, sourceBucket, 
       {opTarget && opTarget.mode !== "rename" && (
         <>
           <div style={{ marginBottom: 8 }}>
-            <Typography.Text type="secondary">目标服务商 / Bucket</Typography.Text>
+            <Typography.Text type="secondary">目标 Bucket（服务商自动解析）</Typography.Text>
           </div>
-          <Space style={{ width: "100%", marginBottom: 12 }}>
-            <Select
-              style={{ width: 160 }}
-              value={dstProvider}
-              onChange={(v) => {
-                setDstProvider(v);
-                const first = buckets.find((b) => b.provider === v);
-                setDstBucket(first?.name || "");
-              }}
-              options={[...new Set(buckets.map((b) => b.provider))].map((p) => ({ value: p, label: p }))}
-            />
-            <Select
-              style={{ flex: 1 }}
-              value={dstBucket}
-              onChange={setDstBucket}
-              options={buckets.filter((b) => b.provider === dstProvider).map((b) => ({ value: b.name, label: b.name }))}
-            />
-          </Space>
+          <Select
+            style={{ width: "100%", marginBottom: 12 }}
+            showSearch
+            value={dstBucket}
+            onChange={setDstBucket}
+            optionFilterProp="label"
+            options={buckets.map((b) => ({ value: b.name, label: b.name }))}
+          />
         </>
       )}
       <div style={{ marginBottom: 8 }}>

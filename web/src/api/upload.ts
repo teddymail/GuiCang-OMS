@@ -16,7 +16,7 @@ function saveSessions(s: Record<string, string>) {
 }
 
 export interface UploadTask {
-  bucket: string;
+  bucket: string; // 全局唯一 bucket 名
   key: string;
   file: File;
   session?: UploadSession;

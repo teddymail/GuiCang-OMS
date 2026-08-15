@@ -7,7 +7,10 @@
 //
 //	c := fileservice.New("http://127.0.0.1:8080")
 //	c.SetToken("sk_your-app-key") // 或用 SetToken(adminToken)
-//	obj, err := c.UploadDirect(ctx, "qiniu", "agent-resume", "a/b.png", "b.png", fileservice.UploadOptions{})
+//	obj, err := c.UploadDirect(ctx, "qiniu-agent-resume", "a/b.png", "b.png", fileservice.UploadOptions{})
+//
+// bucket 参数是系统内全局唯一的名称（建议格式：服务商-真实桶名），
+// 服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯。
 package fileservice
 
 import (
@@ -77,22 +80,22 @@ type ListFilesResponse struct {
 }
 
 // Ref 定位一个对象，对应网关 ops/copy、ops/move 的 src/dst。
+// Bucket 是系统内全局唯一的名称，服务商在网关内部解析。
 type Ref struct {
-	Provider string `json:"provider"`
-	Bucket   string `json:"bucket"`
-	Key      string `json:"key"`
+	Bucket string `json:"bucket"`
+	Key    string `json:"key"`
 }
 
-// String 返回 "provider/bucket/key" 形式，方便日志与示例。
-func (r Ref) String() string { return r.Provider + "/" + r.Bucket + "/" + r.Key }
+// String 返回 "bucket/key" 形式，方便日志与示例。
+func (r Ref) String() string { return r.Bucket + "/" + r.Key }
 
-// ParseRef 解析 "provider/bucket/key" 字符串为 Ref。
+// ParseRef 解析 "bucket/key" 字符串为 Ref。
 func ParseRef(s string) (Ref, error) {
-	p := strings.SplitN(s, "/", 3)
-	if len(p) != 3 || p[0] == "" || p[1] == "" || p[2] == "" {
-		return Ref{}, fmt.Errorf("fileservice: ref must be 'provider/bucket/key', got %q", s)
+	bucket, key, ok := strings.Cut(s, "/")
+	if !ok || bucket == "" || key == "" {
+		return Ref{}, fmt.Errorf("fileservice: ref must be 'bucket/key', got %q", s)
 	}
-	return Ref{Provider: p[0], Bucket: p[1], Key: p[2]}, nil
+	return Ref{Bucket: bucket, Key: key}, nil
 }
 
 // LoginResponse 是 POST /api/v1/admin/login 的返回。
@@ -263,7 +266,7 @@ func (c *Client) doJSON(ctx context.Context, method, apiPath string, in, out any
 	return c.do(ctx, method, apiPath, body, "application/json", out)
 }
 
-// escapePath 把 provider/bucket/key 的每一段分别做 URL 转义并拼接。
+// escapePath 把 bucket/key 的每一段分别做 URL 转义并拼接。
 // key 按 "/" 分段，保留目录层级（整体转义会把 "/" 变成 %2F，破坏网关路由）。
 func escapePath(segs ...string) string {
 	var b strings.Builder
@@ -280,8 +283,8 @@ func escapePath(segs ...string) string {
 	return b.String()
 }
 
-func objectPath(p, b, key string) string {
-	return "/api/v1/files/" + escapePath(p, b, key)
+func objectPath(bucket, key string) string {
+	return "/api/v1/files/" + escapePath(bucket, key)
 }
 
 // ---------- 鉴权与配置 ----------
@@ -342,7 +345,7 @@ func (c *Client) PutConfig(ctx context.Context, providers any, buckets any) (map
 // ---------- 文件管理 ----------
 
 // ListFiles 列目录。folder=true 时为目录视图（该层文件 + 文件夹）。
-func (c *Client) ListFiles(ctx context.Context, provider, bucket string, opts ListFilesOptions) (*ListFilesResponse, error) {
+func (c *Client) ListFiles(ctx context.Context, bucket string, opts ListFilesOptions) (*ListFilesResponse, error) {
 	q := url.Values{}
 	if opts.Prefix != "" {
 		q.Set("prefix", opts.Prefix)
@@ -356,7 +359,7 @@ func (c *Client) ListFiles(ctx context.Context, provider, bucket string, opts Li
 	if opts.Limit > 0 {
 		q.Set("limit", strconv.Itoa(opts.Limit))
 	}
-	apiPath := "/api/v1/buckets/" + escapePath(provider, bucket) + "/files"
+	apiPath := "/api/v1/buckets/" + escapePath(bucket) + "/files"
 	if s := q.Encode(); s != "" {
 		apiPath += "?" + s
 	}
@@ -368,30 +371,30 @@ func (c *Client) ListFiles(ctx context.Context, provider, bucket string, opts Li
 }
 
 // Stat 查询对象元信息。
-func (c *Client) Stat(ctx context.Context, provider, bucket, key string) (*Object, error) {
+func (c *Client) Stat(ctx context.Context, bucket, key string) (*Object, error) {
 	var out struct {
 		Object Object `json:"object"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v1/meta/"+escapePath(provider, bucket, key), nil, "", &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/v1/meta/"+escapePath(bucket, key), nil, "", &out); err != nil {
 		return nil, err
 	}
 	return &out.Object, nil
 }
 
 // Delete 删除对象；key 以 "/" 结尾时递归删除整个文件夹。
-func (c *Client) Delete(ctx context.Context, provider, bucket, key string) error {
-	return c.do(ctx, http.MethodDelete, objectPath(provider, bucket, key), nil, "", nil)
+func (c *Client) Delete(ctx context.Context, bucket, key string) error {
+	return c.do(ctx, http.MethodDelete, objectPath(bucket, key), nil, "", nil)
 }
 
 // CreateFolder 创建空文件夹（key 会自动补 "/"）。
-func (c *Client) CreateFolder(ctx context.Context, provider, bucket, folder string) (*Object, error) {
+func (c *Client) CreateFolder(ctx context.Context, bucket, folder string) (*Object, error) {
 	if !strings.HasSuffix(folder, "/") {
 		folder += "/"
 	}
 	var out struct {
 		Object Object `json:"object"`
 	}
-	if err := c.do(ctx, http.MethodPut, "/api/v1/folders/"+escapePath(provider, bucket, folder), nil, "", &out); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/api/v1/folders/"+escapePath(bucket, folder), nil, "", &out); err != nil {
 		return nil, err
 	}
 	return &out.Object, nil
@@ -412,7 +415,7 @@ func (c *Client) Move(ctx context.Context, src, dst Ref) error {
 // ---------- 下载 ----------
 
 // MintURL 生成网关签名下载链接。
-func (c *Client) MintURL(ctx context.Context, provider, bucket, key string, opts MintURLOptions) (*MintURLResponse, error) {
+func (c *Client) MintURL(ctx context.Context, bucket, key string, opts MintURLOptions) (*MintURLResponse, error) {
 	q := url.Values{}
 	if opts.Expires > 0 {
 		q.Set("expires", strconv.FormatInt(int64(opts.Expires.Seconds()), 10))
@@ -420,7 +423,7 @@ func (c *Client) MintURL(ctx context.Context, provider, bucket, key string, opts
 	if opts.Download {
 		q.Set("download", "1")
 	}
-	apiPath := "/api/v1/url/" + escapePath(provider, bucket, key)
+	apiPath := "/api/v1/url/" + escapePath(bucket, key)
 	if s := q.Encode(); s != "" {
 		apiPath += "?" + s
 	}
@@ -432,8 +435,8 @@ func (c *Client) MintURL(ctx context.Context, provider, bucket, key string, opts
 }
 
 // Download 生成签名链接并下载到本地文件，返回 dest 路径。
-func (c *Client) Download(ctx context.Context, provider, bucket, key, dest string) error {
-	u, err := c.MintURL(ctx, provider, bucket, key, MintURLOptions{})
+func (c *Client) Download(ctx context.Context, bucket, key, dest string) error {
+	u, err := c.MintURL(ctx, bucket, key, MintURLOptions{})
 	if err != nil {
 		return err
 	}
@@ -466,7 +469,7 @@ func (c *Client) Download(ctx context.Context, provider, bucket, key, dest strin
 
 // UploadDirect 直传本地文件（PUT 原始字节流），适合小文件（建议 < 100 MiB）。
 // 大文件请用 Upload 分片上传。
-func (c *Client) UploadDirect(ctx context.Context, provider, bucket, key, filePath string, opts UploadOptions) (*Object, error) {
+func (c *Client) UploadDirect(ctx context.Context, bucket, key, filePath string, opts UploadOptions) (*Object, error) {
 	f, err := os.Open(filePath)
 	if err != nil {
 		return nil, err
@@ -479,7 +482,7 @@ func (c *Client) UploadDirect(ctx context.Context, provider, bucket, key, filePa
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+objectPath(provider, bucket, key), f)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+objectPath(bucket, key), f)
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +527,7 @@ func (c *Client) UploadDirect(ctx context.Context, provider, bucket, key, filePa
 
 // Upload 分片上传 + 断点续传。传 ChunkedUploadOptions.SessionID 可续传上次的会话。
 // 返回完成后网关返回的对象信息。
-func (c *Client) Upload(ctx context.Context, provider, bucket, key, filePath string, opts ChunkedUploadOptions) (*Object, error) {
+func (c *Client) Upload(ctx context.Context, bucket, key, filePath string, opts ChunkedUploadOptions) (*Object, error) {
 	f, err := os.Open(filePath)
 	if err != nil {
 		return nil, err
@@ -547,7 +550,7 @@ func (c *Client) Upload(ctx context.Context, provider, bucket, key, filePath str
 		ct = "application/octet-stream"
 	}
 	sessReq := map[string]any{
-		"bucket":       provider + "/" + bucket,
+		"bucket":       bucket,
 		"key":          key,
 		"total_size":   total,
 		"chunk_size":   chunkSize,
@@ -599,9 +602,9 @@ func (c *Client) Upload(ctx context.Context, provider, bucket, key, filePath str
 }
 
 // UploadToken 生成云厂商直传凭证（公网客户端可凭 token 直传，文件不经过网关）。
-func (c *Client) UploadToken(ctx context.Context, provider, bucket, key string, opts UploadTokenOptions) (*UploadTokenResponse, error) {
+func (c *Client) UploadToken(ctx context.Context, bucket, key string, opts UploadTokenOptions) (*UploadTokenResponse, error) {
 	req := map[string]any{
-		"bucket": provider + "/" + bucket,
+		"bucket": bucket,
 		"key":    key,
 	}
 	if opts.Expires > 0 {

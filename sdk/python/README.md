@@ -17,25 +17,25 @@ from fileservice import Client
 c = Client("http://127.0.0.1:8080", token="your-admin-token")
 
 # 上传（分片 + 断点续传）
-c.upload("qiniu", "agent-resume", "dir/big.mp4", "big.mp4", storage_type="standard")
+c.upload("qiniu-agent-resume", "dir/big.mp4", "big.mp4", storage_type="standard")
 
 # 直传小文件
 c.upload_direct("demo", "demo", "photo.jpg", "photo.jpg")
 
 # 签名下载链接
-url = c.mint_url("qiniu", "agent-resume", "dir/big.mp4", download=True)["url"]
+url = c.mint_url("qiniu-agent-resume", "dir/big.mp4", download=True)["url"]
 
 # 下载到本地
-c.download("qiniu", "agent-resume", "dir/big.mp4", "big.mp4")
+c.download("qiniu-agent-resume", "dir/big.mp4", "big.mp4")
 
 # 文件管理
-c.list_files("qiniu", "agent-resume", prefix="dir/", folder=True)
-c.delete("qiniu", "agent-resume", "dir/big.mp4")
-c.create_folder("qiniu", "agent-resume", "newdir")
-c.copy(("qiniu", "agent-resume", "a.txt"), ("qiniu", "agent-resume", "b.txt"))
+c.list_files("qiniu-agent-resume", prefix="dir/", folder=True)
+c.delete("qiniu-agent-resume", "dir/big.mp4")
+c.create_folder("qiniu-agent-resume", "newdir")
+c.copy(("qiniu-agent-resume", "a.txt"), ("qiniu-agent-resume", "b.txt"))
 
 # 直传凭证（公网客户端直传云厂商）
-print(c.upload_token("qiniu", "agent-resume", "up/x.bin")["token"])
+print(c.upload_token("qiniu-agent-resume", "up/x.bin")["token"])
 ```
 
 详细方法见 `fileservice/client.py` 的 docstring。

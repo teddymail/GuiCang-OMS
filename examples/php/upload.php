@@ -7,7 +7,7 @@
  *   composer require fileservice/sdk                # 发布到 packagist 后
  *
  * 用法：
- *   FS_BASE_URL=http://127.0.0.1:8080 FS_ADMIN_TOKEN=xxx FS_BUCKET=demo/demo \
+ *   FS_BASE_URL=http://127.0.0.1:8080 FS_ADMIN_TOKEN=xxx FS_BUCKET=demo \
  *       php examples/php/upload.php ./some-file.bin
  */
 
@@ -24,7 +24,7 @@ use Fileservice\Client;
 
 $base    = getenv('FS_BASE_URL') ?: 'http://127.0.0.1:8080';
 $token   = getenv('FS_ADMIN_TOKEN') ?: 'change-me-admin-token';
-$bucket  = getenv('FS_BUCKET') ?: 'demo/demo'; // 格式：provider/bucket
+$bucket  = getenv('FS_BUCKET') ?: 'demo'; // 全局唯一 bucket 名，服务商内部解析
 $file    = $argv[1] ?? '';
 if ($file === '' || !is_file($file)) {
     fwrite(STDERR, "usage: php upload.php <file>\n");
@@ -33,7 +33,7 @@ if ($file === '' || !is_file($file)) {
 
 $parts = explode('/', $bucket, 2);
 if (count($parts) !== 2) {
-    fwrite(STDERR, "FS_BUCKET must be 'provider/bucket'\n");
+    fwrite(STDERR, "FS_BUCKET must be set (全局唯一 bucket 名)\n");
     exit(2);
 }
 [$provider, $bucketName] = $parts;
@@ -42,12 +42,12 @@ $key = basename($file);
 $c = new Client($base, $token);
 
 // 分片上传 + 断点续传（传 $sessionId 可续传上次会话）
-$obj = $c->upload($provider, $bucketName, $key, $file, 'standard', Client::DEFAULT_CHUNK_SIZE, null,
+$obj = $c->upload($bucket, $key, $file, 'standard', Client::DEFAULT_CHUNK_SIZE, null,
     static function (int $done, int $total): void {
         echo "progress: $done/$total\n";
     });
 echo 'uploaded: ' . $obj['key'] . ' (' . $obj['size'] . " bytes)\n";
 
 // 签名下载链接（bucket 为私有时必须走签名，链接带有效期）
-$url = $c->mintUrl($provider, $bucketName, $key, 3600, true)['url'];
+$url = $c->mintUrl($bucket, $key, 3600, true)['url'];
 echo "signed url: $url\n";

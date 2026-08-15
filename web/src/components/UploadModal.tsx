@@ -10,14 +10,13 @@ import UploadQueue, { UploadQueueHandle } from "./UploadQueue";
 
 export interface UploadModalProps {
   open: boolean;
-  provider: string;
   bucket: string;
   prefix: string;
   onClose: () => void;
   onUploaded: () => void;
 }
 
-export default function UploadModal({ open, provider, bucket, prefix, onClose, onUploaded }: UploadModalProps) {
+export default function UploadModal({ open, bucket, prefix, onClose, onUploaded }: UploadModalProps) {
   const [tasks, setTasks] = useState<UploadTask[]>([]);
   const [storageType, setStorageType] = useState<StorageType>("standard");
   const [uploading, setUploading] = useState(false);
@@ -25,7 +24,7 @@ export default function UploadModal({ open, provider, bucket, prefix, onClose, o
 
   const addFiles = (fileList: File[]) => {
     const next = fileList.map((f) => ({
-      bucket: `${provider}/${bucket}`,
+      bucket: bucket,
       key: prefix ? prefix.replace(/\/$/, "") + "/" + f.name : f.name,
       file: f,
       progress: 0,
@@ -75,7 +74,7 @@ export default function UploadModal({ open, provider, bucket, prefix, onClose, o
       <div style={{ marginBottom: 12 }}>
         <Typography.Text type="secondary">存储空间</Typography.Text>
         <div style={{ marginTop: 4, marginBottom: prefix ? 2 : 0 }}>
-          <Typography.Text code>{provider}/{bucket}</Typography.Text>
+          <Typography.Text code>{bucket}</Typography.Text>
         </div>
         {prefix && (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>

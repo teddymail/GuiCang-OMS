@@ -76,15 +76,14 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	providerName, bucket, ok := parseBucketID(req.Bucket)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "bucket must be in 'provider/bucket' form")
+	if req.Bucket == "" {
+		writeError(w, http.StatusBadRequest, "bucket is required")
 		return
 	}
-	if !s.requirePerm(w, r, appkey.PermWrite, providerName, bucket) {
+	if !s.requirePerm(w, r, appkey.PermWrite, req.Bucket) {
 		return
 	}
-	if _, ok := s.route(w, providerName, bucket); !ok {
+	if _, ok := s.route(w, req.Bucket); !ok {
 		return
 	}
 	if req.SessionID != "" {
@@ -163,15 +162,10 @@ func (s *Server) completeSession(w http.ResponseWriter, r *http.Request) {
 		writeProviderError(w, err)
 		return
 	}
-	providerName, bucket, ok := parseBucketID(sess.Bucket)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "session bucket must be in 'provider/bucket' form")
+	if !s.requirePerm(w, r, appkey.PermWrite, sess.Bucket) {
 		return
 	}
-	if !s.requirePerm(w, r, appkey.PermWrite, providerName, bucket) {
-		return
-	}
-	route, ok := s.route(w, providerName, bucket)
+	route, ok := s.route(w, sess.Bucket)
 	if !ok {
 		return
 	}
@@ -181,7 +175,7 @@ func (s *Server) completeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer reader.Close()
-	info, err := route.Provider.Put(r.Context(), bucket, sess.Key, reader, size, provider.PutOptions{
+	info, err := route.Provider.Put(r.Context(), route.Remote(), sess.Key, reader, size, provider.PutOptions{
 		MimeType:    sess.MimeType,
 		Metadata:    sess.Metadata,
 		StorageType: sess.StorageType,
@@ -212,13 +206,7 @@ func (s *Server) abortSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// requireSessionBucket checks write permission for a session's
-// "provider/bucket" identifier.
-func (s *Server) requireSessionBucket(w http.ResponseWriter, r *http.Request, bucketID string) bool {
-	providerName, bucket, ok := parseBucketID(bucketID)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "session bucket must be in 'provider/bucket' form")
-		return false
-	}
-	return s.requirePerm(w, r, appkey.PermWrite, providerName, bucket)
+// requireSessionBucket checks write permission for a session's bucket.
+func (s *Server) requireSessionBucket(w http.ResponseWriter, r *http.Request, bucket string) bool {
+	return s.requirePerm(w, r, appkey.PermWrite, bucket)
 }

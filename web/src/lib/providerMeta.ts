@@ -93,6 +93,7 @@ export interface ProviderFormValues {
 
 export interface BucketFormValues {
   name: string;
+  remote_name?: string;
   domain?: string;
   private?: boolean;
   allowed_referers?: string[];

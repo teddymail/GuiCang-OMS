@@ -22,7 +22,7 @@ export default function App() {
     <Shell>
       <Routes>
         <Route path="/" element={<BucketsPage />} />
-        <Route path="/buckets/:provider/:bucket" element={<FilesPage />} />
+        <Route path="/buckets/:bucket" element={<FilesPage />} />
         <Route path="/credentials" element={<CredentialsPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
         <Route path="/keys" element={<AppKeysPage />} />

@@ -98,7 +98,7 @@ curl http://127.0.0.1:8080/healthz
 
 接口定义比较稳定，日常对接看 `docs/API.md`（每个接口的请求/响应示例），机器可读规范在 `docs/openapi.yaml`（可导入 Apifox / Postman）。
 
-统一约定：Base URL 是 `http://<host>:8080`；管理接口带 `Authorization: Bearer <admin_token>`；请求响应都是 JSON（上传除外），错误长这样 `{"error": "..."}`；bucket 用 `provider/bucket` 定位；key 支持任意层级路径。
+统一约定：Base URL 是 `http://<host>:8080`；管理接口带 `Authorization: Bearer <admin_token>`；请求响应都是 JSON（上传除外），错误长这样 `{"error": "..."}`；**bucket 是系统内全局唯一的名称**（建议 `服务商-真实桶名`，如 `qiniu-agent-resume`），服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯；key 支持任意层级路径。
 
 | 方法 | 路径 | 鉴权 | 用途 |
 | --- | --- | --- | --- |
@@ -108,20 +108,20 @@ curl http://127.0.0.1:8080/healthz
 | `GET` | `/api/v1/providers/{provider}/buckets` | admin | 拉取云厂商账号下的真实 bucket 列表 |
 | `GET` | `/api/v1/admin/config` | admin | 读取当前服务商 / bucket 配置 |
 | `PUT` | `/api/v1/admin/config` | admin | 原子替换并持久化配置 |
-| `GET` | `/api/v1/buckets/{provider}/{bucket}/files` | admin / 读 | 文件 / 文件夹列表（前缀 + 分页） |
-| `PUT` / `POST` | `/api/v1/files/{provider}/{bucket}/{key}` | admin / 写 | 直传（原始字节流 / multipart） |
-| `GET` | `/api/v1/meta/{provider}/{bucket}/{key}` | admin / 读 | 元数据 |
-| `GET` | `/api/v1/url/{provider}/{bucket}/{key}` | admin / 读 | 生成网关签名下载链接 |
-| `GET` | `/api/v1/files/{provider}/{bucket}/{key}` | 签名 | 私密下载（302 → 云厂商短时 URL） |
-| `GET` | `/api/v1/relay/{provider}/{bucket}/{key}` | admin / 读 | 网关中转流式下载（支持 Range） |
-| `DELETE` | `/api/v1/files/{provider}/{bucket}/{key}` | admin / 删 | 删除；key 以 `/` 结尾则递归删文件夹 |
+| `GET` | `/api/v1/buckets/{bucket}/files` | admin / 读 | 文件 / 文件夹列表（前缀 + 分页） |
+| `PUT` / `POST` | `/api/v1/files/{bucket}/{key}` | admin / 写 | 直传（原始字节流 / multipart） |
+| `GET` | `/api/v1/meta/{bucket}/{key}` | admin / 读 | 元数据 |
+| `GET` | `/api/v1/url/{bucket}/{key}` | admin / 读 | 生成网关签名下载链接 |
+| `GET` | `/api/v1/files/{bucket}/{key}` | 签名 | 私密下载（302 → 云厂商短时 URL） |
+| `GET` | `/api/v1/relay/{bucket}/{key}` | admin / 读 | 网关中转流式下载（支持 Range） |
+| `DELETE` | `/api/v1/files/{bucket}/{key}` | admin / 删 | 删除；key 以 `/` 结尾则递归删文件夹 |
 | `POST` | `/api/v1/upload-tokens` | admin / 写 | 生成云厂商直传凭证 |
 | `POST` | `/api/v1/upload/sessions` | admin / 写 | 创建分片上传会话 |
 | `GET` | `/api/v1/upload/sessions/{id}` | admin / 写 | 查询已传分片（续传进度） |
 | `PUT` | `/api/v1/upload/sessions/{id}/chunks/{index}` | admin / 写 | 上传分片 |
 | `POST` | `/api/v1/upload/sessions/{id}/complete` | admin / 写 | 合并分片写入云端 |
 | `DELETE` | `/api/v1/upload/sessions/{id}` | admin / 写 | 中止并清理会话 |
-| `PUT` | `/api/v1/folders/{provider}/{bucket}/{key}` | admin / 写 | 创建空文件夹 |
+| `PUT` | `/api/v1/folders/{bucket}/{key}` | admin / 写 | 创建空文件夹 |
 | `POST` | `/api/v1/ops/copy` / `/api/v1/ops/move` | admin / 管理 | 复制 / 移动（可跨 bucket） |
 | `GET` | `/api/v1/admin/keys` | admin | 接入密钥列表 |
 | `POST` | `/api/v1/admin/keys` | admin | 新建接入密钥（明文只返回一次） |
