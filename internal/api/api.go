@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"fileservice/internal/appkey"
 	"fileservice/internal/auth"
 	"fileservice/internal/config"
 	"fileservice/internal/provider"
@@ -21,6 +22,7 @@ type Server struct {
 	signer   *auth.Signer
 	store    *upload.Store
 	cm       ConfigManager
+	keys     *appkey.Store
 	log      *slog.Logger
 }
 
@@ -35,7 +37,7 @@ type ConfigManager interface {
 // New builds a Server. store may be nil when resumable uploads are not
 // needed (tests can pass a real store against a temp dir). cm may be nil
 // when the admin config endpoints are not wanted.
-func New(cfg *config.Config, registry *provider.Registry, store *upload.Store, log *slog.Logger, cm ConfigManager) *Server {
+func New(cfg *config.Config, registry *provider.Registry, store *upload.Store, log *slog.Logger, cm ConfigManager, keys *appkey.Store) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -45,6 +47,7 @@ func New(cfg *config.Config, registry *provider.Registry, store *upload.Store, l
 		signer:   auth.NewSigner(cfg.Auth.AppSecret),
 		store:    store,
 		cm:       cm,
+		keys:     keys,
 		log:      log,
 	}
 }
@@ -60,25 +63,31 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/config", s.admin(s.getAdminConfig))
 	mux.HandleFunc("PUT /api/v1/admin/config", s.admin(s.putAdminConfig))
 
-	// File management (admin token required).
-	mux.HandleFunc("GET /api/v1/buckets/{provider}/{bucket}/files", s.admin(s.listFiles))
-	mux.HandleFunc("PUT /api/v1/files/{provider}/{bucket}/{key...}", s.admin(s.uploadDirect))
-	mux.HandleFunc("POST /api/v1/files/{provider}/{bucket}/{key...}", s.admin(s.uploadMultipart))
-	mux.HandleFunc("DELETE /api/v1/files/{provider}/{bucket}/{key...}", s.admin(s.deleteFile))
-	mux.HandleFunc("GET /api/v1/meta/{provider}/{bucket}/{key...}", s.admin(s.statFile))
-	mux.HandleFunc("GET /api/v1/relay/{provider}/{bucket}/{key...}", s.admin(s.relayFile))
-	mux.HandleFunc("GET /api/v1/url/{provider}/{bucket}/{key...}", s.admin(s.mintURL))
-	mux.HandleFunc("POST /api/v1/upload-tokens", s.admin(s.uploadToken))
-	mux.HandleFunc("PUT /api/v1/folders/{provider}/{bucket}/{key...}", s.admin(s.createFolder))
-	mux.HandleFunc("POST /api/v1/ops/copy", s.admin(s.copyObject))
-	mux.HandleFunc("POST /api/v1/ops/move", s.admin(s.moveObject))
+	// Scoped app keys (接入密钥) management, admin only.
+	mux.HandleFunc("GET /api/v1/admin/keys", s.admin(s.listAppKeys))
+	mux.HandleFunc("POST /api/v1/admin/keys", s.admin(s.createAppKey))
+	mux.HandleFunc("PUT /api/v1/admin/keys/{id}", s.admin(s.updateAppKey))
+	mux.HandleFunc("DELETE /api/v1/admin/keys/{id}", s.admin(s.deleteAppKey))
 
-	// Resumable multipart upload sessions (admin token required).
-	mux.HandleFunc("POST /api/v1/upload/sessions", s.admin(s.createSession))
-	mux.HandleFunc("GET /api/v1/upload/sessions/{id}", s.admin(s.getSession))
-	mux.HandleFunc("PUT /api/v1/upload/sessions/{id}/chunks/{index}", s.admin(s.uploadChunk))
-	mux.HandleFunc("POST /api/v1/upload/sessions/{id}/complete", s.admin(s.completeSession))
-	mux.HandleFunc("DELETE /api/v1/upload/sessions/{id}", s.admin(s.abortSession))
+	// File management (admin token or scoped app key).
+	mux.HandleFunc("GET /api/v1/buckets/{provider}/{bucket}/files", s.guard(s.listFiles))
+	mux.HandleFunc("PUT /api/v1/files/{provider}/{bucket}/{key...}", s.guard(s.uploadDirect))
+	mux.HandleFunc("POST /api/v1/files/{provider}/{bucket}/{key...}", s.guard(s.uploadMultipart))
+	mux.HandleFunc("DELETE /api/v1/files/{provider}/{bucket}/{key...}", s.guard(s.deleteFile))
+	mux.HandleFunc("GET /api/v1/meta/{provider}/{bucket}/{key...}", s.guard(s.statFile))
+	mux.HandleFunc("GET /api/v1/relay/{provider}/{bucket}/{key...}", s.guard(s.relayFile))
+	mux.HandleFunc("GET /api/v1/url/{provider}/{bucket}/{key...}", s.guard(s.mintURL))
+	mux.HandleFunc("POST /api/v1/upload-tokens", s.guard(s.uploadToken))
+	mux.HandleFunc("PUT /api/v1/folders/{provider}/{bucket}/{key...}", s.guard(s.createFolder))
+	mux.HandleFunc("POST /api/v1/ops/copy", s.guard(s.copyObject))
+	mux.HandleFunc("POST /api/v1/ops/move", s.guard(s.moveObject))
+
+	// Resumable multipart upload sessions (admin token or app key).
+	mux.HandleFunc("POST /api/v1/upload/sessions", s.guard(s.createSession))
+	mux.HandleFunc("GET /api/v1/upload/sessions/{id}", s.guard(s.getSession))
+	mux.HandleFunc("PUT /api/v1/upload/sessions/{id}/chunks/{index}", s.guard(s.uploadChunk))
+	mux.HandleFunc("POST /api/v1/upload/sessions/{id}/complete", s.guard(s.completeSession))
+	mux.HandleFunc("DELETE /api/v1/upload/sessions/{id}", s.guard(s.abortSession))
 
 	// Private download: requires exp+sig query parameters minted by
 	// GET /api/v1/url. Issues a 302 to a short-lived provider URL.

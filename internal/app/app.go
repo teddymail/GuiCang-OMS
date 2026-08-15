@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fileservice/internal/api"
+	"fileservice/internal/appkey"
 	"fileservice/internal/config"
 	"fileservice/internal/provider"
 	"fileservice/internal/provider/aliyun"
@@ -148,7 +149,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("config manager: %w", err)
 	}
-	srv := api.New(cfg, registry, store, nil, cm)
+	keys, err := appkey.NewStore(cfg.Server.KeysStore)
+	if err != nil {
+		return fmt.Errorf("app keys store: %w", err)
+	}
+	srv := api.New(cfg, registry, store, nil, cm, keys)
 
 	httpServer := &http.Server{
 		Addr:         cfg.Server.Addr,
@@ -164,6 +169,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		"addr", cfg.Server.Addr,
 		"buckets", len(cfg.Buckets),
 		"upload_dir", cfg.Server.UploadDir,
+		"keys_store", cfg.Server.KeysStore,
 	)
 	errCh := make(chan error, 1)
 	go func() { errCh <- httpServer.ListenAndServe() }()

@@ -101,7 +101,7 @@ func TestHandlerFlowMemoryProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, nil)
 
 	// health
 	if rec := serve(srv, http.MethodGet, "/healthz", "", ""); rec.Code != http.StatusOK {

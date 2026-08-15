@@ -127,6 +127,92 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
 
+
+  /api/v1/admin/keys:
+    get:
+      tags: [Admin]
+      summary: 接入密钥列表（App Key）
+      operationId: listAppKeys
+      security: [{ AdminToken: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/AppKey" }
+    post:
+      tags: [Admin]
+      summary: 新建接入密钥（明文 secret 只返回一次）
+      operationId: createAppKey
+      security: [{ AdminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppKeyInput" }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { $ref: "#/components/schemas/AppKey" }
+                  secret: { type: string, example: sk_xxx, description: 明文密钥，仅此一次 }
+                  warning: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/admin/keys/{id}:
+    put:
+      tags: [Admin]
+      summary: 编辑接入密钥（改名/启停/改授权/改过期）
+      operationId: updateAppKey
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppKeyInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { $ref: "#/components/schemas/AppKey" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Admin]
+      summary: 删除接入密钥（立即失效）
+      operationId: deleteAppKey
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: string }
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/buckets/{provider}/{bucket}/files:
     get:
       tags: [Files]
@@ -417,7 +503,7 @@ components:
     AdminToken:
       type: http
       scheme: bearer
-      description: 管理接口 Token（auth.admin_token 或登录会话 Token）
+      description: 管理接口 Token（auth.admin_token 或登录会话 Token）；文件接口也可用后台签发的接入密钥 sk_xxx 并按 bucket×权限收窄
     Sig:
       type: apiKey
       in: query
@@ -470,6 +556,39 @@ components:
               object: { $ref: "#/components/schemas/ObjectInfo" }
 
   schemas:
+
+    AppKey:
+      type: object
+      properties:
+        id: { type: string, example: ak_xxx }
+        name: { type: string }
+        enabled: { type: boolean }
+        buckets:
+          type: array
+          items: { $ref: "#/components/schemas/AppKeyBucketPerm" }
+        expires_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    AppKeyBucketPerm:
+      type: object
+      required: [bucket, perms]
+      properties:
+        bucket: { type: string, example: "qiniu/agent-resume" }
+        perms:
+          type: array
+          items: { type: string, enum: [read, write, delete, manage] }
+
+    AppKeyInput:
+      type: object
+      required: [name, buckets]
+      properties:
+        name: { type: string, example: "订单系统" }
+        enabled: { type: boolean, default: true }
+        buckets:
+          type: array
+          items: { $ref: "#/components/schemas/AppKeyBucketPerm" }
+        expires_at: { type: string, format: date-time, nullable: true, description: 空/缺省=永久 }
     Error:
       type: object
       required: [error]

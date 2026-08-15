@@ -89,6 +89,7 @@ curl http://127.0.0.1:8080/healthz
 | --- | --- | --- |
 | 管理接口 | `Authorization: Bearer <admin_token>` | 静态 Token，常量时间比较 |
 | 后台登录 | `POST /api/v1/admin/login` | 用户名密码换会话 Token（有效期 `admin_session_ttl`） |
+| 接入密钥 | `Authorization: Bearer <sk_xxx>` | 后台签发的 App Key，绑定 服务商/bucket + 权限，供外部系统调用文件接口 |
 | 私密下载 | `exp` + `sig` 查询参数 | 网关对资源路径做 HMAC-SHA256 签名，过期 / 被篡改 / IP 不匹配（开了 `bind_ip`）都会拒绝 |
 
 签名逻辑在 `internal/auth/signer.go`：`sig = HMAC-SHA256(secret, "<resource>\n<exp>\n<clientIP>")`，其中 resource 是 `/api/v1/files/{provider}/{bucket}/{key}`。网关校验通过后，向云厂商换取有效期只有 `upstream_ttl` 的私有地址再 302 跳转，云厂商侧不暴露任何公网可访问的地址。
@@ -107,23 +108,49 @@ curl http://127.0.0.1:8080/healthz
 | `GET` | `/api/v1/providers/{provider}/buckets` | admin | 拉取云厂商账号下的真实 bucket 列表 |
 | `GET` | `/api/v1/admin/config` | admin | 读取当前服务商 / bucket 配置 |
 | `PUT` | `/api/v1/admin/config` | admin | 原子替换并持久化配置 |
-| `GET` | `/api/v1/buckets/{provider}/{bucket}/files` | admin | 文件 / 文件夹列表（前缀 + 分页） |
-| `PUT` / `POST` | `/api/v1/files/{provider}/{bucket}/{key}` | admin | 直传（原始字节流 / multipart） |
-| `GET` | `/api/v1/meta/{provider}/{bucket}/{key}` | admin | 元数据 |
-| `GET` | `/api/v1/url/{provider}/{bucket}/{key}` | admin | 生成网关签名下载链接 |
+| `GET` | `/api/v1/buckets/{provider}/{bucket}/files` | admin / 读 | 文件 / 文件夹列表（前缀 + 分页） |
+| `PUT` / `POST` | `/api/v1/files/{provider}/{bucket}/{key}` | admin / 写 | 直传（原始字节流 / multipart） |
+| `GET` | `/api/v1/meta/{provider}/{bucket}/{key}` | admin / 读 | 元数据 |
+| `GET` | `/api/v1/url/{provider}/{bucket}/{key}` | admin / 读 | 生成网关签名下载链接 |
 | `GET` | `/api/v1/files/{provider}/{bucket}/{key}` | 签名 | 私密下载（302 → 云厂商短时 URL） |
-| `GET` | `/api/v1/relay/{provider}/{bucket}/{key}` | admin | 网关中转流式下载（支持 Range） |
-| `DELETE` | `/api/v1/files/{provider}/{bucket}/{key}` | admin | 删除；key 以 `/` 结尾则递归删文件夹 |
-| `POST` | `/api/v1/upload-tokens` | admin | 生成云厂商直传凭证 |
-| `POST` | `/api/v1/upload/sessions` | admin | 创建分片上传会话 |
-| `GET` | `/api/v1/upload/sessions/{id}` | admin | 查询已传分片（续传进度） |
-| `PUT` | `/api/v1/upload/sessions/{id}/chunks/{index}` | admin | 上传分片 |
-| `POST` | `/api/v1/upload/sessions/{id}/complete` | admin | 合并分片写入云端 |
-| `DELETE` | `/api/v1/upload/sessions/{id}` | admin | 中止并清理会话 |
-| `PUT` | `/api/v1/folders/{provider}/{bucket}/{key}` | admin | 创建空文件夹 |
-| `POST` | `/api/v1/ops/copy` / `/api/v1/ops/move` | admin | 复制 / 移动（可跨 bucket） |
+| `GET` | `/api/v1/relay/{provider}/{bucket}/{key}` | admin / 读 | 网关中转流式下载（支持 Range） |
+| `DELETE` | `/api/v1/files/{provider}/{bucket}/{key}` | admin / 删 | 删除；key 以 `/` 结尾则递归删文件夹 |
+| `POST` | `/api/v1/upload-tokens` | admin / 写 | 生成云厂商直传凭证 |
+| `POST` | `/api/v1/upload/sessions` | admin / 写 | 创建分片上传会话 |
+| `GET` | `/api/v1/upload/sessions/{id}` | admin / 写 | 查询已传分片（续传进度） |
+| `PUT` | `/api/v1/upload/sessions/{id}/chunks/{index}` | admin / 写 | 上传分片 |
+| `POST` | `/api/v1/upload/sessions/{id}/complete` | admin / 写 | 合并分片写入云端 |
+| `DELETE` | `/api/v1/upload/sessions/{id}` | admin / 写 | 中止并清理会话 |
+| `PUT` | `/api/v1/folders/{provider}/{bucket}/{key}` | admin / 写 | 创建空文件夹 |
+| `POST` | `/api/v1/ops/copy` / `/api/v1/ops/move` | admin / 管理 | 复制 / 移动（可跨 bucket） |
+| `GET` | `/api/v1/admin/keys` | admin | 接入密钥列表 |
+| `POST` | `/api/v1/admin/keys` | admin | 新建接入密钥（明文只返回一次） |
+| `PUT` | `/api/v1/admin/keys/{id}` | admin | 编辑密钥（改名 / 启停 / 改授权） |
+| `DELETE` | `/api/v1/admin/keys/{id}` | admin | 删除密钥 |
 
 错误码：`400` 参数校验失败；`401` Token 无效；`403` 签名过期 / 不匹配 / IP 不匹配；`404` 对象或 bucket 不存在；`409` 目标已存在或会话未完成；`501` 该服务商不支持此操作；`503` 功能未启用。
+
+## 接入密钥（App Key）
+
+后台「接入密钥」页为外部系统签发受控密钥（`sk_xxx`），解决"别的系统怎么调用文件接口"的问题：外部系统不再需要拿到完整的 Admin Token，而是用
+
+```
+Authorization: Bearer sk_xxxxxxxx
+```
+
+调用文件接口，权限被限制在这把密钥绑定的 服务商/bucket 和操作内：
+
+- 权限点：`read`（列表 / 元数据 / 下载 / 签名链接）、`write`（上传 / 建目录 / 直传凭证 / 分片会话）、`delete`（删除）、`manage`（复制 / 移动，隐含以上全部）；
+- 每把密钥可绑定多个 bucket，也可设过期时间、随时停用或删除；
+- 创建时明文密钥只返回一次，服务端只存 SHA-256 哈希；
+- 密钥持久化在 `server.keys_store` 指定的文件（默认 `data/appkeys.json`）。
+
+示例（用一把只读密钥列文件）：
+
+```bash
+curl -H "Authorization: Bearer sk_xxxx" \
+  "http://127.0.0.1:8080/api/v1/buckets/qiniu/my-bucket/files?prefix=docs/"
+```
 
 ## 分片上传与断点续传
 

@@ -6,7 +6,7 @@
 // 快速开始：
 //
 //	c := fileservice.New("http://127.0.0.1:8080")
-//	c.SetToken("your-admin-token")
+//	c.SetToken("sk_your-app-key") // 或用 SetToken(adminToken)
 //	obj, err := c.UploadDirect(ctx, "qiniu", "agent-resume", "a/b.png", "b.png", fileservice.UploadOptions{})
 package fileservice
 

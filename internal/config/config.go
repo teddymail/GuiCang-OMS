@@ -35,6 +35,9 @@ type ServerConfig struct {
 	// ConfigStore is where admin-console changes to providers/buckets are
 	// persisted. Defaults to "data/config.json".
 	ConfigStore string `yaml:"config_store"`
+	// KeysStore is where scoped app keys (接入密钥) are persisted.
+	// Defaults to "data/appkeys.json".
+	KeysStore string `yaml:"keys_store"`
 }
 
 // AuthConfig controls gateway-level authentication.
@@ -124,6 +127,7 @@ func Defaults() Config {
 			UploadDir:    "data/upload",
 			SessionTTL:   24 * time.Hour,
 			ConfigStore:  "data/config.json",
+			KeysStore:    "data/appkeys.json",
 		},
 		Auth: AuthConfig{
 			AppSecret:       "change-me-app-secret",

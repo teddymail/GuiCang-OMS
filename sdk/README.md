@@ -8,15 +8,17 @@ GuiCang-OMS（归藏）网关为三种语言提供官方 SDK，能力完全对�
 | Go | `sdk/go/` | `go get` / `replace` 本地引用 | 仅标准库（net/http），Go 1.22+ |
 | PHP | `sdk/php/` | `composer require fileservice/sdk` | curl + json 扩展，PHP 7.4+ |
 
-> 所有 SDK 都只需一个管理 token（`Authorization: Bearer <token>`，见 README 鉴权一节），
-> 内部自动处理 key 的分段 URL 编码（中文 / 空格 key 无需自行转义）。
+> 所有 SDK 都只需一个 Bearer token（`Authorization: Bearer <token>`，见 README 鉴权一节）：
+> 管理操作用 Admin Token，对外提供的文件接口建议在后台「接入密钥」页签发受控密钥
+> （`sk_xxx`，绑定 bucket + 读 / 写 / 删 / 管理权限），不要把 Admin Token 交给第三方。
+> SDK 内部自动处理 key 的分段 URL 编码（中文 / 空格 key 无需自行转义）。
 
 ## 快速示例
 
 ```python
 # pip install -e ./sdk/python
 from fileservice import Client
-c = Client("http://127.0.0.1:8080", token="your-admin-token")
+c = Client("http://127.0.0.1:8080", token="sk_your-app-key")  # 或 admin token
 c.upload("qiniu", "agent-resume", "a/b.png", "/path/b.png")
 url = c.mint_url("qiniu", "agent-resume", "a/b.png", download=True)["url"]
 ```
@@ -28,7 +30,7 @@ url = c.mint_url("qiniu", "agent-resume", "a/b.png", download=True)["url"]
 import "fileservice/sdk"
 
 c := fileservice.New("http://127.0.0.1:8080")
-c.SetToken("your-admin-token")
+c.SetToken("sk_your-app-key") // 或 admin token
 obj, err := c.Upload(ctx, "qiniu", "agent-resume", "a/b.png", "/path/b.png", fileservice.ChunkedUploadOptions{})
 u, _ := c.MintURL(ctx, "qiniu", "agent-resume", "a/b.png", fileservice.MintURLOptions{Download: true})
 ```
@@ -36,7 +38,7 @@ u, _ := c.MintURL(ctx, "qiniu", "agent-resume", "a/b.png", fileservice.MintURLOp
 ```php
 // composer require fileservice/sdk
 use Fileservice\Client;
-$c = new Client('http://127.0.0.1:8080', 'your-admin-token');
+$c = new Client('http://127.0.0.1:8080', 'sk_your-app-key'); // 或 admin token
 $c->upload('qiniu', 'agent-resume', 'a/b.png', '/path/b.png');
 $url = $c->mintUrl('qiniu', 'agent-resume', 'a/b.png', 3600, true)['url'];
 ```

@@ -6,6 +6,7 @@ import BucketsPage from "./pages/BucketsPage";
 import FilesPage from "./pages/FilesPage";
 import CredentialsPage from "./pages/CredentialsPage";
 import ProvidersPage from "./pages/ProvidersPage";
+import AppKeysPage from "./pages/AppKeysPage";
 import Shell from "./components/Shell";
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
         <Route path="/buckets/:provider/:bucket" element={<FilesPage />} />
         <Route path="/credentials" element={<CredentialsPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
+        <Route path="/keys" element={<AppKeysPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

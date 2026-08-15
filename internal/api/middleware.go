@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
@@ -8,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"fileservice/internal/appkey"
 )
 
 // maxJSONBody caps JSON request bodies (login, copy/move, sessions,
@@ -175,4 +178,50 @@ func recoverer(log *slog.Logger, next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(guard, r)
 	})
+}
+
+// principalKey is the context key for the authenticated principal.
+type principalKey struct{}
+
+// principal describes who authenticated the request: either the admin
+// (full access) or a scoped app key.
+type principal struct {
+	admin bool
+	key   *appkey.Key
+}
+
+// guard authenticates a request with either the admin credential or a
+// scoped app key and stores the principal in the request context. The
+// handler must still call requirePerm to enforce bucket permissions.
+func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := principal{}
+		switch {
+		case s.validAdmin(r):
+			p.admin = true
+		case s.keys != nil:
+			if k, ok := s.keys.GetBySecret(bearerToken(r)); ok && k.Enabled {
+				p.key = k
+			}
+		}
+		if !p.admin && p.key == nil {
+			writeError(w, http.StatusUnauthorized, "invalid or missing admin token or app key")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	}
+}
+
+// requirePerm denies the request unless the principal is the admin or
+// the app key grants perm on provider/bucket.
+func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, perm, provider, bucket string) bool {
+	p, _ := r.Context().Value(principalKey{}).(principal)
+	if p.admin {
+		return true
+	}
+	if p.key != nil && p.key.Allows(perm, provider, bucket) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "permission denied: key has no "+perm+" on "+provider+"/"+bucket)
+	return false
 }

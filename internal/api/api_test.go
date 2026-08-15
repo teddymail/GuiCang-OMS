@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"fileservice/internal/appkey"
 	"fileservice/internal/config"
 	"fileservice/internal/provider"
 	"fileservice/internal/provider/memory"
@@ -53,7 +54,11 @@ func newTestServer(t *testing.T) (*httptest.Server, *Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	keys, err := appkey.NewStore(t.TempDir() + "/appkeys.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, keys)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return ts, srv
@@ -356,7 +361,7 @@ func TestRelayDownloadAttachmentAndRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -435,7 +440,7 @@ func TestMintURLChineseKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -503,7 +508,7 @@ func TestDownloadAttnameSignedUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -619,7 +624,7 @@ func TestSessionStorageTypePropagation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, nil)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -686,7 +691,7 @@ func TestListProviderBuckets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), nil, nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -842,7 +847,7 @@ func TestAdminConfig(t *testing.T) {
 			"demo": {Type: "memory"},
 		},
 	}}
-	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), cm)
+	srv := New(&cfg, reg, store, slog.New(slog.DiscardHandler), cm, nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 

@@ -11,6 +11,7 @@ server:
   idle_timeout: 120s
   max_body_bytes: 1073741824  # 1 GiB
   upload_dir: "data/upload"   # 分片续传会话落盘目录
+  keys_store: "data/appkeys.json"  # 接入密钥（App Key）持久化文件
   session_ttl: 24h            # 未完成会话保留时间
 
 auth:

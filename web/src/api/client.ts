@@ -239,3 +239,60 @@ export async function getSystemConfig(): Promise<SystemConfig> {
 export async function saveSystemConfig(dc: SystemConfig): Promise<SystemConfig> {
   return api<SystemConfig>("/admin/config", { method: "PUT", body: dc });
 }
+
+// ---- 接入密钥（App Key）----
+// 外部系统用 sk_ 开头的密钥调用文件接口，替代把完整的 Admin Token
+// 暴露给第三方。每把 key 绑定 服务商/bucket + 权限(读/写/删/管理)。
+
+export const PERM_OPTIONS = [
+  { value: "read", label: "读（列表 / 下载 / 元数据）" },
+  { value: "write", label: "写（上传 / 建目录 / 直传凭证）" },
+  { value: "delete", label: "删（删除文件）" },
+  { value: "manage", label: "管理（复制 / 移动，含以上全部）" },
+] as const;
+
+export interface AppKeyBucketPerm {
+  bucket: string;
+  perms: string[];
+}
+
+export interface AppKey {
+  id: string;
+  name: string;
+  enabled: boolean;
+  buckets: AppKeyBucketPerm[];
+  expires_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AppKeyInput {
+  name: string;
+  enabled: boolean;
+  buckets: AppKeyBucketPerm[];
+  expires_at?: string | null;
+}
+
+export interface AppKeyCreateResult {
+  key: AppKey;
+  secret: string;
+  warning: string;
+}
+
+export async function listAppKeys(): Promise<AppKey[]> {
+  const data = await api<{ keys: AppKey[] }>("/admin/keys");
+  return data.keys || [];
+}
+
+export async function createAppKey(input: AppKeyInput): Promise<AppKeyCreateResult> {
+  return api<AppKeyCreateResult>("/admin/keys", { method: "POST", body: input });
+}
+
+export async function updateAppKey(id: string, input: AppKeyInput): Promise<AppKey> {
+  const data = await api<{ key: AppKey }>(`/admin/keys/${encodeURIComponent(id)}`, { method: "PUT", body: input });
+  return data.key;
+}
+
+export async function deleteAppKey(id: string): Promise<void> {
+  await api(`/admin/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+}

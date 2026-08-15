@@ -14,6 +14,7 @@
 | 能力 | 接口 | 典型用途 |
 | --- | --- | --- |
 | 鉴权 | `POST /api/v1/admin/login` | 后台用户名密码换会话 Token |
+| 接入密钥 | `GET/POST /api/v1/admin/keys*` | 为外部系统签发受控密钥（`sk_xxx`），按 bucket 授权 |
 | 上传（直传） | `PUT/POST /api/v1/files/{p}/{b}/{key}` | 小文件、服务端中转 |
 | 上传（分片续传） | `/api/v1/upload/sessions*` | 大文件、弱网、断点续传 |
 | 上传（直传凭证） | `POST /api/v1/upload-tokens` | 公网客户端直传云厂商，不经网关 |
@@ -46,6 +47,7 @@
 | --- | --- |
 | 管理接口 | 请求头 `Authorization: Bearer <admin_token>` |
 | 后台登录 | `POST /api/v1/admin/login` 换会话 Token（`<exp>.<sig>`，有效期 `admin_session_ttl`） |
+| 接入密钥（文件接口） | 请求头 `Authorization: Bearer <sk_xxx>`，权限 = 密钥绑定的 bucket × 权限点 |
 | 私密下载 | 网关签名 URL 的 `exp` + `sig` 查询参数 |
 
 > 未配置 `admin_password` 时，`admin_token` 同时作为登录密码。
@@ -84,6 +86,80 @@ curl -X POST http://127.0.0.1:8080/api/v1/admin/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin123456"}'
 ```
+
+---
+
+### 3.2 接入密钥（App Key）管理
+
+后台签发的受控密钥，供外部系统调用文件接口。**外部系统不要拿 Admin Token 调文件接口**，
+用密钥把权限收窄到指定 服务商/bucket 与操作。
+
+权限点：
+
+| 权限 | 允许的操作 |
+| --- | --- |
+| `read` | 文件列表、元数据、签名下载链接、网关中转下载 |
+| `write` | 直传、建文件夹、直传凭证、分片上传会话 |
+| `delete` | 删除文件 / 文件夹 |
+| `manage` | 复制 / 移动，且隐含以上全部权限 |
+
+#### 新建密钥
+
+`POST /api/v1/admin/keys`
+
+请求：
+
+```json
+{
+  "name": "订单系统",
+  "enabled": true,
+  "buckets": [
+    { "bucket": "qiniu/agent-resume", "perms": ["read", "write"] },
+    { "bucket": "aliyun/ali-bucket", "perms": ["read"] }
+  ],
+  "expires_at": "2027-01-01T00:00:00Z"
+}
+```
+
+响应 `201`（**明文 `secret` 只返回这一次**，服务端只存 SHA-256 哈希）：
+
+```json
+{
+  "key": { "id": "ak_...", "name": "订单系统", "enabled": true, "buckets": [...] },
+  "secret": "sk_...",
+  "warning": "secret is shown only once, store it safely"
+}
+```
+
+#### 其他管理接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/v1/admin/keys` | 密钥列表（不含哈希） |
+| `PUT` | `/api/v1/admin/keys/{id}` | 编辑：改名 / 启停 / 改授权 / 改过期时间 |
+| `DELETE` | `/api/v1/admin/keys/{id}` | 删除（立即失效） |
+
+#### 外部系统使用示例
+
+```bash
+# 列表（需要 read）
+curl -H "Authorization: Bearer sk_xxxx" \
+  "http://127.0.0.1:8080/api/v1/buckets/qiniu/agent-resume/files?prefix=docs/"
+
+# 直传（需要 write）
+curl -X PUT -H "Authorization: Bearer sk_xxxx" \
+  -H 'Content-Type: image/jpeg' --data-binary @photo.jpg \
+  "http://127.0.0.1:8080/api/v1/files/qiniu/agent-resume/photo.jpg"
+
+# 直传凭证（需要 write）：拿云厂商上传令牌给公网客户端
+curl -X POST -H "Authorization: Bearer sk_xxxx" \
+  -H 'Content-Type: application/json' \
+  -d '{"bucket":"qiniu/agent-resume","key":"uploads/photo.jpg","expires_seconds":3600}' \
+  "http://127.0.0.1:8080/api/v1/upload-tokens"
+```
+
+权限不足时返回 `403 {"error": "permission denied: key has no <perm> on <provider>/<bucket>"}`；
+密钥被停用 / 过期 / 删除后返回 `401`。
 
 ---
 
@@ -452,7 +528,9 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 import json, urllib.request
 
 BASE = "http://127.0.0.1:8080"
-TOKEN = "your-admin-token"
+# 文件接口建议用后台签发的接入密钥（sk_xxx）代替 Admin Token，
+# 权限被限制在密钥绑定的 bucket 与操作内。
+TOKEN = "sk_your-app-key"
 
 def api(method, path, data=None, headers=None):
     req = urllib.request.Request(BASE + path, method=method,

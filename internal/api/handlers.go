@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"fileservice/internal/appkey"
 	"fileservice/internal/auth"
 	"fileservice/internal/provider"
 	"fileservice/internal/upload"
@@ -129,6 +130,9 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("provider"), r.PathValue("bucket")) {
+		return
+	}
 	bucket := r.PathValue("bucket")
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	opts := provider.ListOptions{
@@ -155,6 +159,9 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) uploadDirect(w http.ResponseWriter, r *http.Request) {
 	route, ok := s.pathRoute(w, r)
 	if !ok {
+		return
+	}
+	if !s.requirePerm(w, r, appkey.PermWrite, r.PathValue("provider"), r.PathValue("bucket")) {
 		return
 	}
 	bucket := r.PathValue("bucket")
@@ -199,6 +206,9 @@ func (s *Server) uploadMultipart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.requirePerm(w, r, appkey.PermWrite, r.PathValue("provider"), r.PathValue("bucket")) {
+		return
+	}
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.Server.MaxBodyBytes)
@@ -231,6 +241,9 @@ func (s *Server) uploadMultipart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 	route, ok := s.pathRoute(w, r)
 	if !ok {
+		return
+	}
+	if !s.requirePerm(w, r, appkey.PermDelete, r.PathValue("provider"), r.PathValue("bucket")) {
 		return
 	}
 	bucket := r.PathValue("bucket")
@@ -284,6 +297,10 @@ func (s *Server) copyMoveHandler(w http.ResponseWriter, r *http.Request, move bo
 	if req.Src.Provider == "" || req.Src.Bucket == "" || req.Src.Key == "" ||
 		req.Dst.Provider == "" || req.Dst.Bucket == "" || req.Dst.Key == "" {
 		writeError(w, http.StatusBadRequest, "src and dst must each have provider, bucket and key")
+		return
+	}
+	if !s.requirePerm(w, r, appkey.PermManage, req.Src.Provider, req.Src.Bucket) ||
+		!s.requirePerm(w, r, appkey.PermManage, req.Dst.Provider, req.Dst.Bucket) {
 		return
 	}
 	verb := "copied"
@@ -379,6 +396,9 @@ func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.requirePerm(w, r, appkey.PermWrite, r.PathValue("provider"), r.PathValue("bucket")) {
+		return
+	}
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 	if key == "" || key == "/" || !strings.HasSuffix(key, "/") {
@@ -429,6 +449,9 @@ func (s *Server) statFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("provider"), r.PathValue("bucket")) {
+		return
+	}
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 	info, err := route.Provider.Stat(r.Context(), bucket, key)
@@ -443,6 +466,9 @@ func (s *Server) statFile(w http.ResponseWriter, r *http.Request) {
 // bound to the resource path and expires after the requested TTL.
 func (s *Server) mintURL(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.pathRoute(w, r); !ok {
+		return
+	}
+	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("provider"), r.PathValue("bucket")) {
 		return
 	}
 	providerName := r.PathValue("provider")
@@ -542,6 +568,9 @@ func (s *Server) relayFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.requirePerm(w, r, appkey.PermRead, r.PathValue("provider"), r.PathValue("bucket")) {
+		return
+	}
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 	s.serveRelay(w, r, route, bucket, key, false)
@@ -636,6 +665,9 @@ func (s *Server) uploadToken(w http.ResponseWriter, r *http.Request) {
 	providerName, bucket, ok := parseBucketID(req.Bucket)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "bucket must be in 'provider/bucket' form")
+		return
+	}
+	if !s.requirePerm(w, r, appkey.PermWrite, providerName, bucket) {
 		return
 	}
 	route, ok := s.route(w, providerName, bucket)

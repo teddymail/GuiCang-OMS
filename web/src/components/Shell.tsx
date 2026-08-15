@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Avatar, Dropdown, Layout, Menu, Typography, Space } from "antd";
-import { FolderOutlined, CloudUploadOutlined, LogoutOutlined, DatabaseOutlined, SettingOutlined } from "@ant-design/icons";
+import { FolderOutlined, CloudUploadOutlined, KeyOutlined, LogoutOutlined, DatabaseOutlined, SettingOutlined } from "@ant-design/icons";
 import { clearToken, getUsername } from "../api/client";
 
 const { Header, Sider, Content } = Layout;
@@ -11,6 +11,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const items = [
     { key: "/", icon: <DatabaseOutlined />, label: "Buckets" },
     { key: "/credentials", icon: <CloudUploadOutlined />, label: "上传凭证" },
+    { key: "/keys", icon: <KeyOutlined />, label: "接入密钥" },
     { key: "/providers", icon: <SettingOutlined />, label: "服务商管理" },
   ];
   const go = (key: string) => navigate(key);

@@ -4,7 +4,7 @@
 
 用法：
     from fileservice import Client
-    c = Client(base_url="http://127.0.0.1:8080", token="your-admin-token")
+    c = Client(base_url="http://127.0.0.1:8080", token="sk_your-app-key"  # 或 admin token)
     c.upload("qiniu", "agent-resume", "a/b.png", "b.png")
     url = c.mint_url("qiniu", "agent-resume", "a/b.png")["url"]
 """
