@@ -19,6 +19,11 @@ import UploadModal from "../components/UploadModal";
 import { RowActions, buildRowMenu } from "../lib/fileActions";
 import { STORAGE_COLORS, STORAGE_LABELS, fileVisual, fmtSize, previewKind } from "../lib/fileMeta";
 
+// PARENT_KEY 是列表顶部的“返回上一级”伪行。当前目录的目录标记对象
+// （key 等于当前 prefix，例如七牛的 resume/）会被过滤掉，避免出现一个
+// 空名字的文件夹行点击后无反应；统一用这一行返回上一级，行为像文件管理器。
+const PARENT_KEY = "__parent__";
+
 export default function FilesPage() {
   const { bucket = "" } = useParams();
   const navigate = useNavigate();
@@ -62,9 +67,12 @@ export default function FilesPage() {
         q.set("limit", "100");
         q.set("folder", "1");
         const data = await api<ListResult>(`/buckets/${encodeURIComponent(bucket)}/files?${q}`);
-        const folders = (data.items || []).filter((x) => x.key.endsWith("/"));
-        const others = (data.items || []).filter((x) => !x.key.endsWith("/"));
-        const next = [...folders, ...others];
+        const children = (data.items || []).filter((x) => x.key !== p);
+        const folders = children.filter((x) => x.key.endsWith("/"));
+        const others = children.filter((x) => !x.key.endsWith("/"));
+        const parentRow: ObjectInfo[] =
+          !append && p ? [{ key: PARENT_KEY, size: 0, mime_type: "application/x-directory" }] : [];
+        const next = [...parentRow, ...folders, ...others];
         setFiles((prev) => (append ? [...prev, ...next] : next));
         setMarker(data.marker || "");
       } catch (e) {
@@ -254,6 +262,10 @@ export default function FilesPage() {
   };
 
   const openRow = (row: ObjectInfo) => {
+    if (row.key === PARENT_KEY) {
+      goUp();
+      return;
+    }
     if (row.key.endsWith("/")) enterFolder(row.key);
     else if (previewKind(row.key)) openPreview(row.key);
     else download(row.key);
@@ -264,6 +276,27 @@ export default function FilesPage() {
       title: "名称",
       dataIndex: "key",
       render: (_, row) => {
+        if (row.key === PARENT_KEY) {
+          return (
+            <Space>
+              <span
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 18,
+                  background: "linear-gradient(135deg,#e6f4ff,#bae0ff)",
+                }}
+              >
+                ⬆️
+              </span>
+              <Typography.Text strong>.. 返回上一级</Typography.Text>
+            </Space>
+          );
+        }
         const isFolder = row.key.endsWith("/");
         const name = isFolder ? row.key.slice(prefix.length).replace(/\/$/, "") : row.key.slice(prefix.length);
         const kind = previewKind(row.key);
@@ -306,13 +339,13 @@ export default function FilesPage() {
     {
       title: "大小",
       width: 120,
-      render: (_, row) => (row.key.endsWith("/") ? "-" : fmtSize(row.size)),
+      render: (_, row) => (row.key === PARENT_KEY || row.key.endsWith("/") ? "-" : fmtSize(row.size)),
     },
     {
       title: "类型",
       width: 160,
       render: (_, row) =>
-        row.key.endsWith("/") ? (
+        row.key === PARENT_KEY || row.key.endsWith("/") ? (
           <Tag>文件夹</Tag>
         ) : row.storage_class ? (
           <Tag color={STORAGE_COLORS[row.storage_class]}>{STORAGE_LABELS[row.storage_class] || row.storage_class}</Tag>
@@ -324,6 +357,7 @@ export default function FilesPage() {
       title: "操作",
       width: 150,
       render: (_, row) => {
+        if (row.key === PARENT_KEY) return null;
         const kind = previewKind(row.key);
         const isFolder = row.key.endsWith("/");
         return (
@@ -437,6 +471,7 @@ export default function FilesPage() {
             onRow={(row) => ({
               onClick: () => openRow(row),
               onContextMenu: (e) => {
+                if (row.key === PARENT_KEY) return;
                 e.preventDefault();
                 setCtxMenu({ x: e.clientX, y: e.clientY, row });
               },
