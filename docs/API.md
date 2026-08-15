@@ -370,7 +370,9 @@ curl -L -o photo.jpg "http://127.0.0.1:8080/api/v1/files/...?exp=...&sig=..."
 
 ### 6.6 服务商与 Bucket 配置
 
-- 列表：`GET /api/v1/buckets` → `{"buckets": [{"name","provider","domain","private"}]}`
+- 列表（管理）：`GET /api/v1/buckets` → `{"buckets": [{"name","provider","domain","private"}]}`
+- **接入密钥视角**：`GET /api/v1/my/buckets` → 只返回该密钥被授权的 bucket 及权限：
+  `{"buckets": [{"name","provider","domain","private","perms":["read","write"]}]}`。接入系统用 `sk_xxx` 即可发现可用 bucket，无需管理权限。
 - 自动发现：`GET /api/v1/providers/{provider}/buckets` → `{"buckets": [{"name","region","domain"}]}`（七牛/阿里/腾讯）
 - 运行时配置：
   - `GET /api/v1/admin/config` → 当前 `{"providers": {...}, "buckets": [...]}`

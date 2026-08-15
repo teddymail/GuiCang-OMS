@@ -107,6 +107,7 @@ curl http://127.0.0.1:8080/healthz
 | `GET` | `/healthz` | 无 | 健康检查 |
 | `POST` | `/api/v1/admin/login` | 无 | 后台登录 |
 | `GET` | `/api/v1/buckets` | admin | 已配置 bucket 列表 |
+| `GET` | `/api/v1/my/buckets` | 接入密钥·读 | 当前密钥可访问的 bucket 列表及权限（接入系统发现用） |
 | `GET` | `/api/v1/providers/{provider}/buckets` | admin | 拉取云厂商账号下的真实 bucket 列表 |
 | `GET` | `/api/v1/admin/config` | admin | 读取当前服务商 / bucket 配置 |
 | `PUT` | `/api/v1/admin/config` | admin | 原子替换并持久化配置 |
@@ -152,6 +153,14 @@ Authorization: Bearer sk_xxxxxxxx
 ```bash
 curl -H "Authorization: Bearer sk_xxxx" \
   "http://127.0.0.1:8080/api/v1/buckets/qiniu/my-bucket/files?prefix=docs/"
+```
+
+**发现可访问的 bucket**：接入系统启动时调用 `/api/v1/my/buckets` 就能拿到这把密钥被授权的 bucket 及权限，
+不需要管理后台权限即可选择要操作的 bucket：
+
+```bash
+curl -H "Authorization: Bearer sk_xxxx" http://127.0.0.1:8080/api/v1/my/buckets
+# {"buckets":[{"name":"qiniu-agent-resume","provider":"qiniu","domain":"...","private":true,"perms":["read","write"]}]}
 ```
 
 ## 分片上传与断点续传

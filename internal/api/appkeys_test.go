@@ -10,6 +10,7 @@ import (
 
 	"fileservice/internal/appkey"
 	"fileservice/internal/provider"
+	"fileservice/internal/provider/memory"
 )
 
 // bearerReq builds a request authenticated with the given token.
@@ -198,5 +199,85 @@ func TestFileAPIsRejectAdminCredentials(t *testing.T) {
 	// 登录接口本身不要求鉴权，签发的 session token 只能进管理接口。
 	if srv == nil {
 		t.Fatal("srv is nil")
+	}
+}
+
+func TestAppKeyMyBuckets(t *testing.T) {
+	ts, srv := newTestServer(t)
+	if err := srv.registry.Register(provider.BucketRoute{
+		ProviderName: "demo",
+		Name:         "other",
+		Provider:     memory.New(),
+		Private:      true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 建一把只授权 test(read+write) 和 other(read) 的密钥。
+	payload := map[string]any{
+		"name": "mybuckets",
+		"buckets": []map[string]any{
+			{"bucket": "test", "perms": []string{"read", "write"}},
+			{"bucket": "other", "perms": []string{"read"}},
+		},
+	}
+	body, _ := json.Marshal(payload)
+	resp := do(t, adminReq(t, http.MethodPost, ts.URL+"/api/v1/admin/keys", strings.NewReader(string(body))))
+	var created struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&created)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated || created.Secret == "" {
+		t.Fatalf("create key: status %d secret %q", resp.StatusCode, created.Secret)
+	}
+
+	// 接入密钥视角:只返回被授权的 bucket 及权限。
+	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/my/buckets", nil, created.Secret))
+	var list struct {
+		Buckets []struct {
+			Name  string   `json:"name"`
+			Perms []string `json:"perms"`
+		} `json:"buckets"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(list.Buckets) != 2 {
+		t.Fatalf("my/buckets: status %d buckets %+v", resp.StatusCode, list.Buckets)
+	}
+	got := map[string][]string{}
+	for _, b := range list.Buckets {
+		got[b.Name] = b.Perms
+	}
+	if len(got["test"]) != 2 || len(got["other"]) != 1 {
+		t.Fatalf("unexpected perms: %+v", got)
+	}
+
+	// 内置管理密钥视角:返回全部 bucket,权限为全部。
+	resp = do(t, keyReq(t, http.MethodGet, ts.URL+"/api/v1/my/buckets", nil))
+	var all struct {
+		Buckets []struct {
+			Name  string   `json:"name"`
+			Perms []string `json:"perms"`
+		} `json:"buckets"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&all)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(all.Buckets) != 2 {
+		t.Fatalf("admin my/buckets: status %d buckets %d", resp.StatusCode, len(all.Buckets))
+	}
+	for _, b := range all.Buckets {
+		if len(b.Perms) != len(appkey.AllPerms) {
+			t.Fatalf("bucket %s perms = %v, want all perms", b.Name, b.Perms)
+		}
+	}
+
+	// 登录凭证 / admin_token 不能访问该接口。
+	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/my/buckets", nil))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("admin token on my/buckets status = %d, want 401", resp.StatusCode)
 	}
 }

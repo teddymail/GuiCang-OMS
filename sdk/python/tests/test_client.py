@@ -106,6 +106,10 @@ class TestClient(unittest.TestCase):
         def buckets(req):
             return gw.json(200, {"buckets": [{"name": "demo", "provider": "demo"}]})
 
+        @gw.handle("GET", "http://127.0.0.1:8080/api/v1/my/buckets")
+        def my_buckets(req):
+            return gw.json(200, {"buckets": [{"name": "demo", "provider": "demo", "private": True, "perms": ["read", "write"]}]})
+
         @gw.handle("POST", "http://127.0.0.1:8080/api/v1/upload/sessions")
         def create_session(req):
             body = json.loads(req.data)
@@ -190,6 +194,11 @@ class TestClient(unittest.TestCase):
         self.assertEqual(self.c.list_buckets()[0]["name"], "demo")
         items = self.c.list_files("demo", prefix="sdk-test/", folder=True)["items"]
         self.assertEqual(items[0]["key"], "sdk-test/a.txt")
+
+    def test_list_my_buckets(self):
+        buckets = self.c.list_my_buckets()
+        self.assertEqual(buckets[0]["name"], "demo")
+        self.assertEqual(buckets[0]["perms"], ["read", "write"])
 
     def test_upload_direct_chinese_key(self):
         with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:

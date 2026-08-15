@@ -15,24 +15,62 @@ import (
 	"fileservice/internal/provider"
 )
 
-func (s *Server) listBuckets(w http.ResponseWriter, r *http.Request) {
-	type item struct {
-		Name     string `json:"name"`
-		Provider string `json:"provider"`
-		Domain   string `json:"domain,omitempty"`
-		Private  bool   `json:"private"`
-	}
-	routes := s.registry.Buckets()
-	out := make([]item, 0, len(routes))
+// bucketItem is the shared bucket list entry. Perms is populated by
+// GET /api/v1/my/buckets (接入密钥视角); the admin bucket list leaves it
+// empty so the field is omitted.
+type bucketItem struct {
+	Name     string   `json:"name"`
+	Provider string   `json:"provider"`
+	Domain   string   `json:"domain,omitempty"`
+	Private  bool     `json:"private"`
+	Perms    []string `json:"perms,omitempty"`
+}
+
+// bucketItems renders routes as bucketItem list entries. perms maps a
+// bucket name to the permissions to report (nil to omit the field).
+func bucketItems(routes []provider.BucketRoute, perms map[string][]string) []bucketItem {
+	out := make([]bucketItem, 0, len(routes))
 	for _, rt := range routes {
-		out = append(out, item{
+		out = append(out, bucketItem{
 			Name:     rt.Name,
 			Provider: rt.ProviderName,
 			Domain:   rt.Domain,
 			Private:  rt.Private,
+			Perms:    perms[rt.Name],
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"buckets": out})
+	return out
+}
+
+func (s *Server) listBuckets(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"buckets": bucketItems(s.registry.Buckets(), nil)})
+}
+
+// myBuckets implements GET /api/v1/my/buckets for 接入密钥 holders. It
+// returns only the buckets the key is granted, with its per-bucket
+// permissions, so external systems can discover what they can operate on
+// without admin access. The admin console's built-in key sees all
+// buckets with every permission.
+func (s *Server) myBuckets(w http.ResponseWriter, r *http.Request) {
+	p, _ := r.Context().Value(principalKey{}).(principal)
+	if p.admin {
+		routes := s.registry.Buckets()
+		perms := make(map[string][]string, len(routes))
+		for _, rt := range routes {
+			perms[rt.Name] = appkey.AllPerms
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"buckets": bucketItems(routes, perms)})
+		return
+	}
+	perms := make(map[string][]string, len(p.key.Buckets))
+	routes := make([]provider.BucketRoute, 0, len(p.key.Buckets))
+	for _, bp := range p.key.Buckets {
+		perms[bp.Bucket] = bp.Perms
+		if rt, ok := s.registry.Bucket(bp.Bucket); ok {
+			routes = append(routes, rt)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"buckets": bucketItems(routes, perms)})
 }
 
 // listProviderBuckets implements GET /api/v1/providers/{provider}/

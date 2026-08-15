@@ -322,12 +322,34 @@ func (c *Client) Login(ctx context.Context, username, password string) (*LoginRe
 	return &out, nil
 }
 
-// ListBuckets 返回已配置的 bucket 列表。
+// ListBuckets 返回已配置的 bucket 列表（管理接口，需 AdminToken）。
 func (c *Client) ListBuckets(ctx context.Context) ([]Bucket, error) {
 	var out struct {
 		Buckets []Bucket `json:"buckets"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/v1/buckets", nil, "", &out); err != nil {
+		return nil, err
+	}
+	return out.Buckets, nil
+}
+
+// BucketGrant 是接入密钥视角下可见的 bucket：只含被授权的 bucket，
+// Perms 是该密钥在此 bucket 上的权限点（read/write/delete/manage）。
+type BucketGrant struct {
+	Name     string   `json:"name"`
+	Provider string   `json:"provider"`
+	Domain   string   `json:"domain,omitempty"`
+	Private  bool     `json:"private"`
+	Perms    []string `json:"perms,omitempty"`
+}
+
+// ListMyBuckets 返回当前接入密钥（sk_xxx）可访问的 bucket 列表及权限，
+// 供接入系统启动时发现可选 bucket。管理密钥返回全部 bucket。
+func (c *Client) ListMyBuckets(ctx context.Context) ([]BucketGrant, error) {
+	var out struct {
+		Buckets []BucketGrant `json:"buckets"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v1/my/buckets", nil, "", &out); err != nil {
 		return nil, err
 	}
 	return out.Buckets, nil

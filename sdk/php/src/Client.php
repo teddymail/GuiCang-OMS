@@ -159,10 +159,18 @@ class Client
         return is_array($res) ? $res : [];
     }
 
-    /** 已配置的 bucket 列表。 */
+    /** 已配置的 bucket 列表（管理接口，需 adminToken）。 */
     public function listBuckets(): array
     {
         $res = $this->request('GET', '/api/v1/buckets');
+        return is_array($res) && isset($res['buckets']) ? $res['buckets'] : [];
+    }
+
+    /** 当前接入密钥（sk_xxx）可访问的 bucket 列表及权限。
+     *  返回 [{name, provider, domain, private, perms}]，只含被授权的 bucket。 */
+    public function listMyBuckets(): array
+    {
+        $res = $this->request('GET', '/api/v1/my/buckets');
         return is_array($res) && isset($res['buckets']) ? $res['buckets'] : [];
     }
 

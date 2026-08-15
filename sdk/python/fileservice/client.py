@@ -107,7 +107,16 @@ class Client:
     # ---------- 配置与 Bucket ----------
 
     def list_buckets(self) -> List[Dict[str, Any]]:
+        """已配置的 bucket 列表（管理接口，需 admin_token/登录会话）。"""
         return self._request("GET", "/api/v1/buckets")["buckets"]
+
+    def list_my_buckets(self) -> List[Dict[str, Any]]:
+        """当前接入密钥（sk_xxx）可访问的 bucket 列表及权限。
+
+        返回 [{name, provider, domain, private, perms}]，只含该密钥被授权的
+        bucket，方便接入系统启动时发现并选择可用 bucket。
+        """
+        return self._request("GET", "/api/v1/my/buckets")["buckets"]
 
     def list_provider_buckets(self, provider: str) -> List[Dict[str, Any]]:
         return self._request("GET", f"/api/v1/providers/{provider}/buckets")["buckets"]

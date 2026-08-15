@@ -74,6 +74,26 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/BucketItem" }
 
+  /api/v1/my/buckets:
+    get:
+      tags: [Files]
+      summary: 当前接入密钥可访问的 Bucket 列表及权限
+      operationId: listMyBuckets
+      security: [{ AppKey: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  buckets:
+                    type: array
+                    items: { $ref: "#/components/schemas/BucketGrant" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/providers/{provider}/buckets:
     get:
       tags: [Admin]
@@ -610,6 +630,18 @@ components:
         provider: { type: string, example: qiniu }
         domain: { type: string, example: "https://cdn.example.com" }
         private: { type: boolean, default: true }
+
+    BucketGrant:
+      type: object
+      properties:
+        name: { type: string, example: qiniu-agent-resume, description: 系统内全局唯一的 bucket 名 }
+        provider: { type: string, example: qiniu }
+        domain: { type: string, example: "https://cdn.example.com" }
+        private: { type: boolean, default: true }
+        perms:
+          type: array
+          items: { type: string, enum: [read, write, delete, manage] }
+          description: 该密钥在此 bucket 上的权限点
 
     ProviderBucket:
       type: object

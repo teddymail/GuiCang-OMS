@@ -59,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/admin/login", s.login)
 	mux.HandleFunc("GET /api/v1/buckets", s.admin(s.listBuckets))
+	mux.HandleFunc("GET /api/v1/my/buckets", s.keyGuard(s.myBuckets))
 	mux.HandleFunc("GET /api/v1/providers/{provider}/buckets", s.admin(s.listProviderBuckets))
 	mux.HandleFunc("GET /api/v1/admin/config", s.admin(s.getAdminConfig))
 	mux.HandleFunc("PUT /api/v1/admin/config", s.admin(s.putAdminConfig))

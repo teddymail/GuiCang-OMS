@@ -57,6 +57,11 @@ func (m *mockGateway) handler() roundTripFunc {
 		case req.Method == http.MethodGet && p == "/api/v1/buckets":
 			return m.jsonResp(200, map[string]any{"buckets": []map[string]any{{"name": "demo", "provider": "demo"}}}), nil
 
+		case req.Method == http.MethodGet && p == "/api/v1/my/buckets":
+			return m.jsonResp(200, map[string]any{"buckets": []map[string]any{
+				{"name": "demo", "provider": "demo", "private": true, "perms": []string{"read", "write"}},
+			}}), nil
+
 		case req.Method == http.MethodGet && strings.HasPrefix(p, "/api/v1/providers/") && strings.HasSuffix(p, "/buckets"):
 			return m.jsonResp(200, map[string]any{"buckets": []map[string]any{{"name": "agent-resume", "region": "z0"}}}), nil
 
@@ -322,3 +327,17 @@ func TestParseRef(t *testing.T) {
 }
 
 func ctx() context.Context { return context.Background() }
+
+func TestListMyBuckets(t *testing.T) {
+	m := newMock()
+	c := newTestClient(m)
+	ctx := context.Background()
+
+	buckets, err := c.ListMyBuckets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(buckets) != 1 || buckets[0].Name != "demo" || len(buckets[0].Perms) != 2 {
+		t.Fatalf("ListMyBuckets = %+v, %v", buckets, err)
+	}
+}

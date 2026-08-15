@@ -68,7 +68,8 @@ $obj = $c->upload('qiniu-agent-resume', 'big.zip', '/path/big.zip', 'standard', 
 | 能力 | Python | Go | PHP |
 | --- | --- | --- | --- |
 | 登录 | `login(u, p)` | `Login(ctx, u, p)` | `login($u, $p)` |
-| bucket 列表 | `list_buckets()` | `ListBuckets(ctx)` | `listBuckets()` |
+| bucket 列表（管理） | `list_buckets()` | `ListBuckets(ctx)` | `listBuckets()` |
+| 我的 bucket（接入密钥视角） | `list_my_buckets()` | `ListMyBuckets(ctx)` | `listMyBuckets()` |
 | 云厂商 bucket 发现 | `list_provider_buckets(p)` | `ListProviderBuckets(ctx, p)` | `listProviderBuckets($p)` |
 | 系统配置读写 | `get_config()` / `put_config(p, b)` | `GetConfig(ctx)` / `PutConfig(ctx, p, b)` | `getConfig()` / `putConfig($p, $b)` |
 | 列目录 | `list_files(p, b, prefix, folder, ...)` | `ListFiles(ctx, p, b, opts)` | `listFiles($p, $b, $prefix, $folder, ...)` |
