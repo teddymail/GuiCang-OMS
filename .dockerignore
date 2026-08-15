@@ -1,0 +1,15 @@
+# 版本控制与本地运行时数据（含密钥），不进入构建上下文
+.git
+.gitignore
+data
+config.yaml
+bin
+
+# 前端依赖与旧产物（镜像内会重新构建到 internal/api/webui/dist）
+web/node_modules
+internal/api/webui/dist
+
+# 杂项
+*.log
+.DS_Store
+examples/go/upload/fileservice-example-upload

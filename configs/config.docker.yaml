@@ -1,0 +1,31 @@
+# GuiCang-OMS Docker 默认配置：仅内存服务商，开箱即用。
+# 密钥通过环境变量注入（FILESERVICE_APP_SECRET / FILESERVICE_ADMIN_PASSWORD 等），
+# 真实云厂商在管理后台「服务商管理」页添加（密钥同样用环境变量注入）。
+server:
+  addr: ":8080"
+  read_timeout: 30s
+  write_timeout: 0s          # 0 = 不限时（上传大文件）
+  idle_timeout: 120s
+  max_body_bytes: 1073741824  # 1 GiB
+  upload_dir: "data/upload"   # 分片续传会话落盘目录
+  session_ttl: 24h
+
+auth:
+  app_secret: "change-me-app-secret"
+  admin_username: "admin"
+  admin_password: "change-me-admin-password"
+  admin_token: "change-me-admin-token"
+  admin_session_ttl: 24h
+  default_ttl: 15m
+  upstream_ttl: 10m
+  bind_ip: false
+
+providers:
+  local:
+    type: memory              # 仅本地体验，重启数据丢失
+
+buckets:
+  - name: demo
+    provider: local
+    domain: "http://127.0.0.1:8080"
+    private: true

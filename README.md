@@ -248,6 +248,35 @@ cd web && npx tsc --noEmit
 
 ## 部署
 
+### Docker（推荐）
+
+项目自带多阶段 Dockerfile（前端构建 → Go 编译 → 精简运行镜像），一条命令就能跑：
+
+```bash
+docker compose up -d --build
+```
+
+启动后访问 `http://127.0.0.1:8080/admin`。不想用 compose 也可以纯 docker 命令：
+
+```bash
+docker build -t guicang-oms .
+docker run -d --name guicang-oms -p 8080:8080 \
+  -v "$PWD/data:/app/data" \
+  -e FILESERVICE_APP_SECRET=your-secret \
+  -e FILESERVICE_ADMIN_PASSWORD=your-password \
+  -e FILESERVICE_ADMIN_TOKEN=your-token \
+  guicang-oms
+```
+
+几个要点：
+
+- 后台配置（`data/config.json`）、分片上传会话都写在容器里的 `/app/data`，**务必挂载持久卷**，否则容器重建数据就没了；
+- 密钥通过环境变量注入：`FILESERVICE_APP_SECRET`（签名密钥，必改）、`FILESERVICE_ADMIN_USERNAME` / `FILESERVICE_ADMIN_PASSWORD`（后台登录）、`FILESERVICE_ADMIN_TOKEN`（管理接口 Token），云厂商密钥按 `QINIU_*` / `ALIYUN_*` / `TENCENT_*` 注入；
+- 镜像内默认配置是 `configs/config.docker.yaml`（仅内存服务商，云厂商在后台添加），想用自己的 YAML 就挂载到 `/app/config.yaml`（只读即可），后台配置仍然优先；
+- compose 里的默认密钥仅用于本地体验，生产必须通过 `.env` 覆盖。
+
+### 单二进制
+
 构建单二进制：
 
 ```bash

@@ -1,0 +1,23 @@
+services:
+  guicang-oms:
+    build: .
+    image: guicang-oms:latest
+    container_name: guicang-oms
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # 生产部署请用 .env 文件或 docker compose 的 environment 覆盖这些默认值，
+      # 密钥不要写进镜像或 compose 文件。
+      FILESERVICE_APP_SECRET: ${FILESERVICE_APP_SECRET:-dev-only-change-me}
+      FILESERVICE_ADMIN_USERNAME: ${FILESERVICE_ADMIN_USERNAME:-admin}
+      FILESERVICE_ADMIN_PASSWORD: ${FILESERVICE_ADMIN_PASSWORD:-admin123456}
+      FILESERVICE_ADMIN_TOKEN: ${FILESERVICE_ADMIN_TOKEN:-dev-admin-token}
+      # 云厂商密钥按需注入，例如：
+      # QINIU_ACCESS_KEY: ${QINIU_ACCESS_KEY:-}
+      # QINIU_SECRET_KEY: ${QINIU_SECRET_KEY:-}
+    volumes:
+      # 后台配置（data/config.json）、分片会话都写在 /app/data，务必持久化
+      - ./data:/app/data
+    # 想用自定义 YAML 时取消注释（密钥仍建议用环境变量注入）：
+    # - ./config.yaml:/app/config.yaml:ro
