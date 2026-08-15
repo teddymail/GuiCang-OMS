@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { App, Card, Space, Table, Tag, Typography } from "antd";
-import { Bucket, api } from "../api/client";
+import { Bucket, listBuckets } from "../api/client";
 
 export default function BucketsPage() {
   const { message } = App.useApp();
@@ -11,8 +11,8 @@ export default function BucketsPage() {
 
   useEffect(() => {
     setLoading(true);
-    api<{ buckets: Bucket[] }>("/buckets")
-      .then((d) => setBuckets(d.buckets || []))
+    listBuckets()
+      .then(setBuckets)
       .catch((e) => message.error(e.message))
       .finally(() => setLoading(false));
   }, [message]);
