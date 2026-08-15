@@ -57,7 +57,11 @@ jobs:
           if [ -n "${DH_USER}" ]; then
             printf -v tags '%s\n%s/guicang-oms:latest\n%s/guicang-oms:%s' "$tags" "${DH_USER}" "${DH_USER}" "${GITHUB_SHA}"
           fi
-          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<_EOF_"
+            printf '%s\n' "$tags"
+            echo "_EOF_"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v6
