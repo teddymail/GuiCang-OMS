@@ -69,9 +69,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/admin/keys/{id}", s.admin(s.updateAppKey))
 	mux.HandleFunc("DELETE /api/v1/admin/keys/{id}", s.admin(s.deleteAppKey))
 
-	// File management (admin token or scoped app key). Buckets are
-	// identified by their globally unique name; the provider is resolved
-	// internally, so upstream clients never see it.
+	// File management (接入密钥 only). Buckets are identified by their
+	// globally unique name; the provider is resolved internally, so
+	// upstream clients never see it.
 	mux.HandleFunc("GET /api/v1/buckets/{bucket}/files", s.keyGuard(s.listFiles))
 	mux.HandleFunc("PUT /api/v1/files/{bucket}/{key...}", s.keyGuard(s.uploadDirect))
 	mux.HandleFunc("POST /api/v1/files/{bucket}/{key...}", s.keyGuard(s.uploadMultipart))
@@ -84,7 +84,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/ops/copy", s.keyGuard(s.copyObject))
 	mux.HandleFunc("POST /api/v1/ops/move", s.keyGuard(s.moveObject))
 
-	// Resumable multipart upload sessions (admin token or app key).
+	// Resumable multipart upload sessions (接入密钥 only).
 	mux.HandleFunc("POST /api/v1/upload/sessions", s.keyGuard(s.createSession))
 	mux.HandleFunc("GET /api/v1/upload/sessions/{id}", s.keyGuard(s.getSession))
 	mux.HandleFunc("PUT /api/v1/upload/sessions/{id}/chunks/{index}", s.keyGuard(s.uploadChunk))

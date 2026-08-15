@@ -172,7 +172,7 @@ func (s *Store) Create(ctx context.Context, bucket, key string, totalSize, chunk
 // UploadChunk stores one chunk. Chunks with the same index are
 // idempotent: re-uploading an existing index replaces the previous part.
 func (s *Store) UploadChunk(ctx context.Context, id string, index int, r io.Reader) (Part, error) {
-	sess, err := s.get(id)
+	sess, err := s.Get(id)
 	if err != nil {
 		return Part{}, err
 	}
@@ -227,17 +227,11 @@ func (s *Store) UploadChunk(ctx context.Context, id string, index int, r io.Read
 	return part, nil
 }
 
-// Get returns a session's current status, including which chunks have
-// already been uploaded (used by clients to resume an upload).
-func (s *Store) Get(id string) (*Session, error) {
-	return s.get(id)
-}
-
 // Complete verifies that every chunk is present and returns a reader
 // over the assembled file plus its total size. The caller must close the
 // reader when done.
 func (s *Store) Complete(id string) (io.ReadCloser, int64, error) {
-	sess, err := s.get(id)
+	sess, err := s.Get(id)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -310,7 +304,9 @@ func (s *Store) Janitor(ctx context.Context, ttl time.Duration) {
 	}
 }
 
-func (s *Store) get(id string) (*Session, error) {
+// Get returns a session's current status, including which chunks have
+// already been uploaded (used by clients to resume an upload).
+func (s *Store) Get(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]

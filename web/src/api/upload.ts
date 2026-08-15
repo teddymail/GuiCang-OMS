@@ -50,6 +50,7 @@ export async function uploadFile(task: UploadTask, onProgress: (pct: number) => 
   task.session = sess;
 
   const uploaded = new Set(sess.uploaded.map((p) => p.index));
+  const progressOf = (i: number) => Math.round(((i + 1) / totalChunks) * 100);
   for (let i = 0; i < totalChunks; i++) {
     // 定期向网关确认进度，支持服务端重启后的续传。
     if (i > 0 && i % 4 === 0) {
@@ -57,7 +58,7 @@ export async function uploadFile(task: UploadTask, onProgress: (pct: number) => 
       for (const p of sess.uploaded) uploaded.add(p.index);
     }
     if (uploaded.has(i)) {
-      onProgress(Math.round(((i + 1) / totalChunks) * 100));
+      onProgress(progressOf(i));
       continue;
     }
     const blob = file.slice(i * CHUNK_SIZE, Math.min((i + 1) * CHUNK_SIZE, file.size));
@@ -69,7 +70,7 @@ export async function uploadFile(task: UploadTask, onProgress: (pct: number) => 
     if (!res.ok) {
       throw new Error(`分片 ${i + 1}/${totalChunks} 上传失败 (HTTP ${res.status})`);
     }
-    onProgress(Math.round(((i + 1) / totalChunks) * 100));
+    onProgress(progressOf(i));
   }
 
   const done = await api<{ object: ObjectInfo }>(`/upload/sessions/${sess.id}/complete`, { method: "POST" });
