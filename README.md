@@ -268,6 +268,19 @@ docker run -d --name guicang-oms -p 8080:8080 \
   guicang-oms
 ```
 
+发布后的镜像由 GitHub Actions 自动构建（每次推送到 `main` 或打 `v*` tag 触发，支持 amd64 / arm64）：
+默认发布到 ghcr.io，在仓库 Settings → Secrets 配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 后还会同步发布到
+Docker Hub。线上直接拉取运行：
+
+```bash
+docker pull ghcr.io/teddymail/guicang-oms:latest
+docker run -d --name guicang-oms -p 8080:8080 \
+  -v "$PWD/data:/app/data" \
+  -e FILESERVICE_APP_SECRET=your-secret \
+  -e FILESERVICE_ADMIN_PASSWORD=your-password \
+  ghcr.io/teddymail/guicang-oms:latest
+```
+
 几个要点：
 
 - 后台配置（`data/config.json`）、分片上传会话都写在容器里的 `/app/data`，**务必挂载持久卷**，否则容器重建数据就没了；
