@@ -47,16 +47,12 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           ghcr="ghcr.io/${GITHUB_REPOSITORY,,}"
-          tags="$ghcr:latest
-$ghcr:$GITHUB_SHA"
+          printf -v tags '%s:latest\n%s:%s' "$ghcr" "$ghcr" "$GITHUB_SHA"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            tags="$tags
-$ghcr:${GITHUB_REF_NAME}"
+            printf -v tags '%s\n%s:%s' "$tags" "$ghcr" "${GITHUB_REF_NAME}"
           fi
           if [ -n "${DH_USER}" ]; then
-            tags="$tags
-${DH_USER}/guicang-oms:latest
-${DH_USER}/guicang-oms:${GITHUB_SHA}"
+            printf -v tags '%s\n%s/guicang-oms:latest\n%s/guicang-oms:%s' "$tags" "${DH_USER}" "${DH_USER}" "${GITHUB_SHA}"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
