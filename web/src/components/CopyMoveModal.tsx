@@ -10,6 +10,8 @@ export interface OpTarget {
   srcKey: string;
   srcName: string;
   isFolder: boolean;
+  // 批量复制/移动:传 srcKeys 后忽略 srcKey/srcName,名称保持不变。
+  srcKeys?: string[];
 }
 
 export interface CopyMoveModalProps {
@@ -27,38 +29,59 @@ export default function CopyMoveModal({ opTarget, sourceBucket, buckets, default
   const [dstFolder, setDstFolder] = useState("");
   const [dstName, setDstName] = useState("");
   const [busy, setBusy] = useState(false);
+  const isBatch = !!opTarget?.srcKeys?.length;
 
   // 每次打开时用当前目录预填目标。
   useEffect(() => {
     if (!opTarget) return;
     setDstBucket(sourceBucket);
     setDstFolder(defaultFolder);
-    setDstName(opTarget.srcName);
+    setDstName(isBatch ? "" : opTarget.srcName);
   }, [opTarget, sourceBucket, defaultFolder]);
 
   const confirm = async () => {
     if (!opTarget) return;
-    const name = dstName.trim();
-    if (!name) {
+    const base = dstFolder.trim().replace(/\/+$/, "");
+    const folderPart = base ? base + "/" : "";
+    const srcs = isBatch ? opTarget.srcKeys || [] : [opTarget.srcKey];
+    const dsts = srcs.map((srcKey) => {
+      if (isBatch) {
+        // 批量:目标名称保持原名(含文件夹后缀)。
+        const suffix = srcKey.endsWith("/") ? "/" : "";
+        const name = srcKey.replace(/\/+$/, "").split("/").pop() || srcKey;
+        return { bucket: dstBucket, key: folderPart + name + suffix };
+      }
+      const name = dstName.trim();
+      const suffix = opTarget.isFolder ? "/" : "";
+      return { bucket: opTarget.mode === "rename" ? sourceBucket : dstBucket, key: folderPart + name + suffix };
+    });
+    if (!isBatch && !dstName.trim()) {
       message.error("请输入目标名称");
       return;
     }
-    const base = dstFolder.trim().replace(/\/+$/, "");
-    const folderPart = base ? base + "/" : "";
-    const suffix = opTarget.isFolder ? "/" : "";
-    const src = { bucket: sourceBucket, key: opTarget.srcKey };
-    const dst = {
-      bucket: opTarget.mode === "rename" ? sourceBucket : dstBucket,
-      key: folderPart + name + suffix,
-    };
     setBusy(true);
     try {
-      if (opTarget.mode === "copy") {
-        await copyObject(src, dst);
-        message.success("复制完成");
+      let ok = 0;
+      let failed = 0;
+      for (let i = 0; i < srcs.length; i++) {
+        const src = { bucket: sourceBucket, key: srcs[i] };
+        try {
+          if (opTarget.mode === "copy") {
+            await copyObject(src, dsts[i]);
+          } else {
+            await moveObject(src, dsts[i]);
+          }
+          ok++;
+        } catch {
+          failed++;
+        }
+      }
+      if (failed) {
+        message.warning(`完成：成功 ${ok} 项，失败 ${failed} 项`);
+      } else if (isBatch) {
+        message.success(opTarget.mode === "copy" ? `已复制 ${ok} 项` : `已移动 ${ok} 项`);
       } else {
-        await moveObject(src, dst);
-        message.success(opTarget.mode === "rename" ? "重命名完成" : "移动完成");
+        message.success(opTarget.mode === "copy" ? "复制完成" : opTarget.mode === "rename" ? "重命名完成" : "移动完成");
       }
       onClose();
       onDone();
@@ -73,7 +96,9 @@ export default function CopyMoveModal({ opTarget, sourceBucket, buckets, default
     <Modal
       title={
         opTarget
-          ? opTarget.mode === "rename"
+          ? isBatch
+            ? `${opTarget.mode === "copy" ? "复制" : "移动"} ${opTarget.srcKeys?.length || 0} 项到`
+            : opTarget.mode === "rename"
             ? `重命名 ${opTarget.srcName}`
             : opTarget.mode === "copy"
               ? `复制 ${opTarget.srcName} 到`
@@ -112,16 +137,20 @@ export default function CopyMoveModal({ opTarget, sourceBucket, buckets, default
         style={{ marginBottom: 12 }}
         disabled={opTarget?.mode === "rename"}
       />
-      <div style={{ marginBottom: 8 }}>
-        <Typography.Text type="secondary">名称</Typography.Text>
-      </div>
-      <Input
-        placeholder={opTarget?.isFolder ? "文件夹名称" : "文件名称"}
-        value={dstName}
-        onChange={(e) => setDstName(e.target.value)}
-        onPressEnter={confirm}
-        autoFocus
-      />
+      {!isBatch && (
+        <>
+          <div style={{ marginBottom: 8 }}>
+            <Typography.Text type="secondary">名称</Typography.Text>
+          </div>
+          <Input
+            placeholder={opTarget?.isFolder ? "文件夹名称" : "文件名称"}
+            value={dstName}
+            onChange={(e) => setDstName(e.target.value)}
+            onPressEnter={confirm}
+            autoFocus
+          />
+        </>
+      )}
     </Modal>
   );
 }

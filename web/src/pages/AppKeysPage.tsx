@@ -4,7 +4,7 @@
 // 不再需要把完整的 Admin Token 交给第三方。
 import { useEffect, useState } from "react";
 import {
-  Alert, App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography,
+  Alert, App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { CopyOutlined, DeleteOutlined, EditOutlined, KeyOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
@@ -120,7 +120,11 @@ export default function AppKeysPage() {
       render: (name: string, k) => (
         <Space direction="vertical" size={0}>
           <Typography.Text strong>{name}</Typography.Text>
-          <Typography.Text code type="secondary" style={{ fontSize: 12 }}>{k.id}</Typography.Text>
+          <Tooltip title="密钥 ID（ak_xxx）仅用于后台标识，不能作为 Bearer Token 调用文件接口">
+            <Typography.Text code type="secondary" style={{ fontSize: 12 }}>
+              {k.id}（仅标识）
+            </Typography.Text>
+          </Tooltip>
         </Space>
       ),
     },
@@ -182,12 +186,17 @@ export default function AppKeysPage() {
           style={{ marginBottom: 16 }}
           message="接入密钥是给外部系统用的"
           description={
-            <>
+            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+              <span>
               其他系统要调用本网关的文件接口（上传 / 列表 / 下载 / 删除 / 直传凭证），使用
-              <Typography.Text code>Authorization: Bearer {"<sk_xxx>"}</Typography.Text>
-              请求头即可，权限被限制在这把密钥授权的 Bucket 和操作内，不会暴露后台管理能力。
-              密钥创建时明文只显示一次，请立即保存。
-            </>
+                <Typography.Text code>Authorization: Bearer {"<sk_xxx>"}</Typography.Text>
+                请求头即可，权限被限制在这把密钥授权的 Bucket 和操作内，不会暴露后台管理能力。
+              </span>
+              <span>
+                列表里的 <Typography.Text code>{"<ak_xxx>"}</Typography.Text> 只是密钥 ID，仅用于后台标识，不能调用文件接口；
+                真正的明文密钥是 <Typography.Text code>{"<sk_xxx>"}</Typography.Text>，只在创建成功时显示一次，请立即复制保存。
+              </span>
+            </Space>
           }
         />
         <Space style={{ marginBottom: 16 }}>
@@ -209,6 +218,9 @@ export default function AppKeysPage() {
             message="明文密钥仅显示这一次"
             description={
               <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                <Typography.Text type="secondary">
+                  这是 <Typography.Text code>sk_</Typography.Text> 开头的明文密钥，关闭后无法再查看，请立即复制保存。
+                </Typography.Text>
                 <Input.TextArea className="fs-key" rows={2} value={newSecret} readOnly />
                 <Button
                   icon={<CopyOutlined />}

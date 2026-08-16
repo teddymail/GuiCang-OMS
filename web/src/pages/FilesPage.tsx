@@ -7,7 +7,8 @@ import {
   type TableProps,
 } from "antd";
 import {
-  CloudUploadOutlined, DownloadOutlined, EyeOutlined, FolderAddOutlined, LinkOutlined, MoreOutlined, ReloadOutlined,
+  CloudUploadOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EyeOutlined, FolderAddOutlined,
+  LinkOutlined, MoreOutlined, ReloadOutlined, SwapOutlined,
 } from "@ant-design/icons";
 import { Bucket, ListResult, ObjectInfo, api, escapeObject, listBuckets, mintURL } from "../api/client";
 import CopyMoveModal, { OpTarget } from "../components/CopyMoveModal";
@@ -44,6 +45,8 @@ export default function FilesPage() {
   const [opTarget, setOpTarget] = useState<OpTarget | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; row: ObjectInfo } | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [selectedRows, setSelectedRows] = useState<ObjectInfo[]>([]);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -138,12 +141,14 @@ export default function FilesPage() {
 
   const enterFolder = (key: string) => {
     clearSearch();
+    clearSelection();
     setPrefix(key);
     load(key, "");
   };
 
   const goUp = () => {
     clearSearch();
+    clearSelection();
     const parent = prefix.replace(/[^/]*\/$/, "");
     setPrefix(parent);
     load(parent, "");
@@ -151,8 +156,14 @@ export default function FilesPage() {
 
   const goTo = (target: string) => {
     clearSearch();
+    clearSelection();
     setPrefix(target);
     load(target, "");
+  };
+
+  const clearSelection = () => {
+    setSelectedKeys([]);
+    setSelectedRows([]);
   };
 
   const openPreview = async (key: string) => {
@@ -247,6 +258,48 @@ export default function FilesPage() {
       okText: "删除",
       okButtonProps: { danger: true },
       onOk: () => remove(row.key),
+    });
+  };
+
+  // 批量删除:逐项调用删除接口(文件夹递归),完成后刷新并退出多选。
+  const batchDelete = () => {
+    const rows = selectedRows;
+    if (!rows.length) return;
+    modal.confirm({
+      title: `删除选中的 ${rows.length} 项?`,
+      content: "文件夹会递归删除其下所有对象,不可恢复",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        let ok = 0;
+        let failed = 0;
+        for (const row of rows) {
+          try {
+            await api(`/files/${escapeObject(bucket, row.key)}`, { method: "DELETE" });
+            ok++;
+          } catch {
+            failed++;
+          }
+        }
+        if (failed) message.warning(`删除完成：成功 ${ok} 项，失败 ${failed} 项`);
+        else message.success(`已删除 ${ok} 项`);
+        clearSelection();
+        if (searching) runSearch(searchText);
+        else load(prefix, "");
+      },
+    });
+  };
+
+  // 批量复制 / 移动:一次选中多项,弹窗里选目标 bucket 与文件夹。
+  const batchCopyMove = (mode: "copy" | "move") => {
+    const rows = selectedRows;
+    if (!rows.length) return;
+    setOpTarget({
+      mode,
+      srcKey: "",
+      srcName: "",
+      isFolder: false,
+      srcKeys: rows.map((r) => r.key),
     });
   };
 
@@ -457,12 +510,48 @@ export default function FilesPage() {
             单击行进入文件夹 / 媒体文件单击预览、其他文件单击下载;右击行查看属性
           </Typography.Text>
         </Space>
+        {selectedKeys.length > 0 && (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: "8px 12px",
+              background: "#f0f5ff",
+              borderRadius: 8,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <Typography.Text strong>已选 {selectedKeys.length} 项</Typography.Text>
+            <Button size="small" icon={<CopyOutlined />} onClick={() => batchCopyMove("copy")}>
+              批量复制
+            </Button>
+            <Button size="small" icon={<SwapOutlined />} onClick={() => batchCopyMove("move")}>
+              批量移动
+            </Button>
+            <Button size="small" danger icon={<DeleteOutlined />} onClick={batchDelete}>
+              批量删除
+            </Button>
+            <Button size="small" type="text" onClick={clearSelection}>
+              取消选择
+            </Button>
+          </div>
+        )}
         {loading ? (
           <Skeleton active paragraph={{ rows: 8 }} />
         ) : (
           <Table<ObjectInfo>
             size="middle"
             rowKey="key"
+            rowSelection={{
+              selectedRowKeys: selectedKeys,
+              onChange: (keys, rows) => {
+                setSelectedKeys(keys as string[]);
+                setSelectedRows(rows.filter((r) => r.key !== PARENT_KEY));
+              },
+              getCheckboxProps: (row) => ({ disabled: row.key === PARENT_KEY }),
+            }}
             columns={columns}
             dataSource={searching ? searchItems : files}
             loading={searchBusy}
@@ -509,7 +598,10 @@ export default function FilesPage() {
         buckets={buckets}
         defaultFolder={prefix}
         onClose={() => setOpTarget(null)}
-        onDone={() => load(prefix, "")}
+        onDone={() => {
+          clearSelection();
+          load(prefix, "");
+        }}
       />
 
       {ctxMenu && (
