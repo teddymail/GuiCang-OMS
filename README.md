@@ -94,13 +94,13 @@ curl http://127.0.0.1:8080/healthz
 
 > 一句话区分：**登录用户名密码 = 进后台管理页**；**接入密钥（`sk_xxx`）= 调文件接口**。上传、下载、删除、列表等文件类接口只认 `sk_xxx`，传登录 Token 会被直接 401 拒绝。后台管理页登录后拿到内置的管理密钥，同样走 `sk_xxx` 鉴权访问文件接口。
 
-签名逻辑在 `internal/auth/signer.go`：`sig = HMAC-SHA256(secret, "<resource>\n<exp>\n<clientIP>")`，其中 resource 是 `/api/v1/files/{provider}/{bucket}/{key}`。网关校验通过后，向云厂商换取有效期只有 `upstream_ttl` 的私有地址再 302 跳转，云厂商侧不暴露任何公网可访问的地址。
+签名逻辑在 `internal/auth/signer.go`：`sig = HMAC-SHA256(secret, "<resource>\n<exp>\n<clientIP>")`，其中 resource 是实际请求的 `/api/v1/files/{bucket}/{key}` 路径。旧版 `/api/v1/files/{provider}/{bucket}/{key}` 路径仍兼容，签名也会保持原始路径形状。网关校验通过后，向云厂商换取有效期只有 `upstream_ttl` 的私有地址再 302 跳转，云厂商侧不暴露任何公网可访问的地址。
 
 ## API
 
 接口定义比较稳定，日常对接看 `docs/API.md`（每个接口的请求/响应示例），机器可读规范在 `docs/openapi.yaml`（可导入 Apifox / Postman）。
 
-统一约定：Base URL 是 `http://<host>:8080`；**管理接口**带 `Authorization: Bearer <admin_token>` 或登录会话 Token，**文件接口**一律带 `Authorization: Bearer <sk_xxx>` 接入密钥；请求响应都是 JSON（上传除外），错误长这样 `{"error": "..."}`；**bucket 是系统内全局唯一的名称**（建议 `服务商-真实桶名`，如 `qiniu-agent-resume`），服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯；key 支持任意层级路径。
+统一约定：Base URL 是 `http://<host>:8080`；**管理接口**带 `Authorization: Bearer <admin_token>` 或登录会话 Token，**文件接口**一律带 `Authorization: Bearer <sk_xxx>` 接入密钥；请求响应都是 JSON（上传除外），错误长这样 `{"error": "..."}`；**bucket 是系统内全局唯一的名称**（建议 `服务商-真实桶名`，如 `qiniu-agent-resume`），服务商在网关内部解析，上游不需要知道底层是七牛 / 阿里 / 腾讯；key 支持任意层级路径。标准路径只含全局 Bucket 名，不再包含服务商。
 
 | 方法 | 路径 | 鉴权 | 用途 |
 | --- | --- | --- | --- |
@@ -127,7 +127,8 @@ curl http://127.0.0.1:8080/healthz
 | `PUT` | `/api/v1/folders/{bucket}/{key}` | 接入密钥·写 | 创建空文件夹 |
 | `POST` | `/api/v1/ops/copy` / `/api/v1/ops/move` | 接入密钥·管理 | 复制 / 移动（可跨 bucket） |
 | `GET` | `/api/v1/admin/keys` | admin | 接入密钥列表 |
-| `POST` | `/api/v1/admin/keys` | admin | 新建接入密钥（明文只返回一次） |
+| `POST` | `/api/v1/admin/keys` | admin | 新建接入密钥（同步生效） |
+| `GET` | `/api/v1/admin/keys/{id}/secret` | admin | 查看已签发密钥的明文（仅新版密钥） |
 | `PUT` | `/api/v1/admin/keys/{id}` | admin | 编辑密钥（改名 / 启停 / 改授权） |
 | `DELETE` | `/api/v1/admin/keys/{id}` | admin | 删除密钥 |
 
@@ -141,18 +142,20 @@ curl http://127.0.0.1:8080/healthz
 Authorization: Bearer sk_xxxxxxxx
 ```
 
-调用文件接口，权限被限制在这把密钥绑定的 服务商/bucket 和操作内：
+调用文件接口，权限被限制在这把密钥绑定的全局唯一 Bucket 和操作内：
 
 - 权限点：`read`（列表 / 元数据 / 下载 / 签名链接）、`write`（上传 / 建目录 / 直传凭证 / 分片会话）、`delete`（删除）、`manage`（复制 / 移动，隐含以上全部）；
 - 每把密钥可绑定多个 bucket，也可设过期时间、随时停用或删除；
-- 创建时明文密钥只返回一次，服务端只存 SHA-256 哈希；
-- 密钥持久化在 `server.keys_store` 指定的文件（默认 `data/appkeys.json`）。
+- 新密钥创建成功后立即进入内存索引，不需要缓存刷新或等待；创建后的下一次文件请求即可使用；
+- 新密钥同时保存明文和 SHA-256 哈希，管理员可在后台「接入密钥」页随时查看，鉴权仍以哈希索引为准；
+- 密钥持久化在 `server.keys_store` 指定的文件（默认 `data/appkeys.json`）。该文件包含可直接使用的 Bearer 凭证，服务会将其权限收紧为 `0600`，不要提交到版本库或放进公开备份；
+- 升级前创建的旧密钥只保存了不可逆哈希，仍可继续鉴权，但无法还原明文；需要查看明文时请新建一把密钥替换。
 
 示例（用一把只读密钥列文件）：
 
 ```bash
 curl -H "Authorization: Bearer sk_xxxx" \
-  "http://127.0.0.1:8080/api/v1/buckets/qiniu/my-bucket/files?prefix=docs/"
+  "http://127.0.0.1:8080/api/v1/buckets/agent-resume/files?prefix=docs/"
 ```
 
 **发现可访问的 bucket**：接入系统启动时调用 `/api/v1/my/buckets` 就能拿到这把密钥被授权的 bucket 及权限，
@@ -351,13 +354,13 @@ go build -o fs-gateway ./cmd/gateway
 `data/config.json`，路径可以用 `server.config_store` 改。YAML 里的 `providers` / `buckets` 会被它覆盖。
 
 **一个服务商多个 bucket、多个服务商同名 bucket？**
-都支持，定位标识是 `服务商/bucket`，互不冲突。
+一个服务商可以有多个 bucket；系统内 Bucket 名必须全局唯一，标准 API 路径只用 Bucket 名。旧版 `服务商/bucket` 路径会按兼容规则解析，但新接入应使用 `/{bucket}/...`。
 
 **能不能用 RPC 调用？**
 目前是 REST JSON over HTTP，任何语言用标准 HTTP 客户端就能调（示例见 `examples/`）。网关层很薄，以后需要 gRPC 可以在 `internal/api` 旁边加一个 gRPC 服务，直接复用 `internal/provider` 和 `internal/upload`。
 
 **下载 403 怎么办？**
-① 签名过期了，重新 `GET /api/v1/url/...` 取新链接；② 七牛私有桶没配下载域名；③ 网关时间不同步。
+① 直接把 `/api/v1/files/...` 当下载地址会因缺少 `exp` / `sig` 返回 403，应先 `GET /api/v1/url/...` 取签名链接；② 签名过期了，重新获取；③ 七牛私有桶没配下载域名；④ 网关时间不同步。若返回 `permission denied: key has no ... on <bucket>`，检查密钥是否授权了路径中的真实 Bucket。
 
 **页面打不开 / ERR_CONNECTION_REFUSED？**
 网关没起来。先 `curl http://127.0.0.1:8080/healthz`，再确认启动日志和 `auth.app_secret` 不是示例值。

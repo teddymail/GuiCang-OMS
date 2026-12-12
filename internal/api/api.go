@@ -94,12 +94,15 @@ func (s *Server) Handler() http.Handler {
 		{http.MethodPut, "/api/v1/admin/config", authAdmin, "", s.putAdminConfig},
 		{http.MethodGet, "/api/v1/admin/keys", authAdmin, "", s.listAppKeys},
 		{http.MethodPost, "/api/v1/admin/keys", authAdmin, "", s.createAppKey},
+		{http.MethodGet, "/api/v1/admin/keys/{id}/secret", authAdmin, "", s.revealAppKeySecret},
 		{http.MethodPut, "/api/v1/admin/keys/{id}", authAdmin, "", s.updateAppKey},
 		{http.MethodDelete, "/api/v1/admin/keys/{id}", authAdmin, "", s.deleteAppKey},
 
 		// File management (app key only; bucket permission from path).
 		{http.MethodGet, "/api/v1/my/buckets", authKey, "", s.myBuckets},
 		{http.MethodGet, "/api/v1/buckets/{bucket}/files", authKey, appkey.PermRead, s.listFiles},
+		// Compatibility for the old provider/bucket list path.
+		{http.MethodGet, "/api/v1/buckets/{provider}/{bucket}/files", authKey, appkey.PermRead, s.listFiles},
 		{http.MethodPut, "/api/v1/files/{bucket}/{key...}", authKey, appkey.PermWrite, s.uploadDirect},
 		{http.MethodPost, "/api/v1/files/{bucket}/{key...}", authKey, appkey.PermWrite, s.uploadMultipart},
 		{http.MethodDelete, "/api/v1/files/{bucket}/{key...}", authKey, appkey.PermDelete, s.deleteFile},

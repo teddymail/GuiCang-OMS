@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"fileservice/internal/appkey"
 	"fileservice/internal/provider"
@@ -28,10 +30,21 @@ func bearerReq(t *testing.T, method, url string, body io.Reader, token string) *
 // perms through the admin API and returns its plaintext secret.
 func createTestKey(t *testing.T, ts *httptest.Server, name string, perms []string) string {
 	t.Helper()
+	_, secret := createTestKeyDetails(t, ts, name, perms)
+	return secret
+}
+
+func createTestKeyDetails(t *testing.T, ts *httptest.Server, name string, perms []string) (keyView, string) {
+	t.Helper()
+	return createTestKeyForBucketDetails(t, ts, name, "test", perms)
+}
+
+func createTestKeyForBucketDetails(t *testing.T, ts *httptest.Server, name, bucket string, perms []string) (keyView, string) {
+	t.Helper()
 	payload := map[string]any{
 		"name": name,
 		"buckets": []map[string]any{
-			{"bucket": "test", "perms": perms},
+			{"bucket": bucket, "perms": perms},
 		},
 	}
 	body, _ := json.Marshal(payload)
@@ -50,7 +63,216 @@ func createTestKey(t *testing.T, ts *httptest.Server, name string, perms []strin
 	if out.Key.ID == "" || out.Secret == "" || !strings.HasPrefix(out.Secret, "sk_") {
 		t.Fatalf("unexpected key response: %+v", out)
 	}
-	return out.Secret
+	return out.Key, out.Secret
+}
+
+func TestNewAppKeyIsImmediatelyUsableAndRevealable(t *testing.T) {
+	ts, srv := newTestServer(t)
+	created, secret := createTestKeyDetails(t, ts, "instant", []string{appkey.PermRead, appkey.PermWrite})
+	if !created.SecretAvailable {
+		t.Fatal("new key should report a recoverable secret")
+	}
+
+	// The very next request after creation must authenticate and upload.
+	resp := do(t, bearerReq(t, http.MethodPut, ts.URL+"/api/v1/files/test/instant.txt", strings.NewReader("ready"), secret))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload immediately after create status = %d, want 200", resp.StatusCode)
+	}
+
+	resp = do(t, bearerReq(t, http.MethodGet, ts.URL+"/api/v1/buckets/test/files?prefix=instant", nil, secret))
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list immediately after create status = %d, want 200", resp.StatusCode)
+	}
+	var listed struct {
+		Items []provider.ObjectInfo `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Items) != 1 || listed.Items[0].Key != "instant.txt" {
+		t.Fatalf("unexpected listed objects: %+v", listed.Items)
+	}
+
+	// Admins can reveal the exact token later; app keys cannot.
+	revealURL := ts.URL + "/api/v1/admin/keys/" + url.PathEscape(created.ID) + "/secret"
+	resp = do(t, adminReq(t, http.MethodGet, revealURL, nil))
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reveal status = %d, want 200", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("reveal Cache-Control = %q, want no-store", got)
+	}
+	var revealed struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&revealed); err != nil {
+		t.Fatal(err)
+	}
+	if revealed.Secret != secret {
+		t.Fatalf("revealed secret = %q, want created secret", revealed.Secret)
+	}
+
+	resp = do(t, bearerReq(t, http.MethodGet, revealURL, nil, secret))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("app key reveal status = %d, want 401", resp.StatusCode)
+	}
+
+	// A pre-existing hash-only key remains usable but its plaintext
+	// cannot be reconstructed.
+	legacySecret := appkey.NewSecret()
+	legacy := &appkey.Key{
+		ID:         appkey.NewID(),
+		Name:       "legacy",
+		SecretHash: appkey.HashSecret(legacySecret),
+		Enabled:    true,
+		Buckets:    []appkey.BucketPerm{{Bucket: "test", Perms: []string{appkey.PermRead}}},
+		CreatedAt:  created.CreatedAt.Add(-time.Hour),
+		UpdatedAt:  created.CreatedAt.Add(-time.Hour),
+	}
+	if err := srv.keys.Create(legacy); err != nil {
+		t.Fatal(err)
+	}
+	resp = do(t, adminReq(t, http.MethodGet, ts.URL+"/api/v1/admin/keys/"+url.PathEscape(legacy.ID)+"/secret", nil))
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("legacy reveal status = %d, want 409", resp.StatusCode)
+	}
+}
+
+func TestLegacyProviderBucketPathsMapToCanonicalBucket(t *testing.T) {
+	ts, srv := newTestServer(t)
+	if err := srv.registry.Register(provider.BucketRoute{
+		ProviderName: "qiniu",
+		Name:         "agent-resume",
+		Provider:     memory.New(),
+		Domain:       "http://cdn.example.com",
+		Private:      true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, secret := createTestKeyForBucketDetails(
+		t,
+		ts,
+		"legacy-path",
+		"agent-resume",
+		[]string{appkey.PermRead, appkey.PermWrite},
+	)
+
+	// Old provider/bucket upload path now resolves to bucket agent-resume.
+	resp := do(t, bearerReq(
+		t,
+		http.MethodPut,
+		ts.URL+"/api/v1/files/qiniu/agent-resume/legacy/signed.txt",
+		strings.NewReader("legacy-compatible"),
+		secret,
+	))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("legacy upload status = %d, want 200", resp.StatusCode)
+	}
+
+	// The matching old list path uses the same canonical bucket.
+	resp = do(t, bearerReq(
+		t,
+		http.MethodGet,
+		ts.URL+"/api/v1/buckets/qiniu/agent-resume/files?prefix=legacy/",
+		nil,
+		secret,
+	))
+	var list struct {
+		Items []provider.ObjectInfo `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		resp.Body.Close()
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(list.Items) != 1 || list.Items[0].Key != "legacy/signed.txt" {
+		t.Fatalf("legacy list status=%d items=%+v", resp.StatusCode, list.Items)
+	}
+
+	// Minting from an old URL preserves that URL shape in the signature,
+	// so the issued link works exactly as returned.
+	resp = do(t, bearerReq(
+		t,
+		http.MethodGet,
+		ts.URL+"/api/v1/url/qiniu/agent-resume/legacy/signed.txt",
+		nil,
+		secret,
+	))
+	var minted struct {
+		URL      string `json:"url"`
+		Resource string `json:"resource"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&minted); err != nil {
+		resp.Body.Close()
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mint status = %d, want 200", resp.StatusCode)
+	}
+	if minted.Resource != "/api/v1/files/qiniu/agent-resume/legacy/signed.txt" {
+		t.Fatalf("signed resource = %q", minted.Resource)
+	}
+	signedURL, err := url.Parse(minted.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	signedResp, err := client.Get(signedURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedResp.Body.Close()
+	if signedResp.StatusCode != http.StatusFound {
+		t.Fatalf("signed legacy URL status = %d, want 302", signedResp.StatusCode)
+	}
+
+	// Direct access without a signed URL remains intentionally forbidden.
+	directResp := do(t, bearerReq(
+		t,
+		http.MethodGet,
+		ts.URL+"/api/v1/files/qiniu/agent-resume/legacy/signed.txt",
+		nil,
+		"",
+	))
+	directBody, err := io.ReadAll(directResp.Body)
+	directResp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directResp.StatusCode != http.StatusForbidden || !strings.Contains(string(directBody), "missing or invalid exp") {
+		t.Fatalf("unsigned download status=%d body=%s", directResp.StatusCode, directBody)
+	}
+
+	// Permission failures must name the canonical bucket, not the
+	// provider-prefixed pseudo bucket that caused the original 403.
+	readOnly := createTestKey(t, ts, "read-only", []string{appkey.PermRead})
+	resp = do(t, bearerReq(
+		t,
+		http.MethodPut,
+		ts.URL+"/api/v1/files/demo/test/forbidden.txt",
+		strings.NewReader("x"),
+		readOnly,
+	))
+	deniedBody, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("read-only legacy upload status = %d, want 403", resp.StatusCode)
+	}
+	if !strings.Contains(string(deniedBody), "on test") || strings.Contains(string(deniedBody), "on demo") {
+		t.Fatalf("permission error did not use canonical bucket: %s", deniedBody)
+	}
 }
 
 func TestAppKeyScopedAccess(t *testing.T) {

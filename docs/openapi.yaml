@@ -167,7 +167,7 @@ paths:
                     items: { $ref: "#/components/schemas/AppKey" }
     post:
       tags: [Admin]
-      summary: 新建接入密钥（明文 secret 只返回一次）
+      summary: 新建接入密钥（创建后立即生效）
       operationId: createAppKey
       security: [{ AdminToken: [] }]
       requestBody:
@@ -184,10 +184,41 @@ paths:
                 type: object
                 properties:
                   key: { $ref: "#/components/schemas/AppKey" }
-                  secret: { type: string, example: sk_xxx, description: 明文密钥，仅此一次 }
-                  warning: { type: string }
+                  secret: { type: string, example: sk_xxx, description: 明文密钥；管理员也可通过 secret 查看接口再次获取 }
+                  warning: { type: string, description: 提示管理员安全保存明文凭证 }
         "400":
           $ref: "#/components/responses/BadRequest"
+
+  /api/v1/admin/keys/{id}/secret:
+    get:
+      tags: [Admin]
+      summary: 查看已签发的新密钥明文
+      operationId: revealAppKeySecret
+      security: [{ AdminToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 返回明文密钥，响应禁止缓存
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret]
+                properties:
+                  secret: { type: string, example: sk_xxx }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 升级前创建的旧密钥只保存哈希，无法恢复明文；请新建密钥
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/v1/admin/keys/{id}:
     put:
@@ -582,6 +613,7 @@ components:
         id: { type: string, example: ak_xxx }
         name: { type: string }
         enabled: { type: boolean }
+        secret_available: { type: boolean, description: 是否可通过管理员查看接口恢复明文；旧密钥为 false }
         buckets:
           type: array
           items: { $ref: "#/components/schemas/AppKeyBucketPerm" }
@@ -720,7 +752,7 @@ components:
       type: object
       required: [bucket, key]
       properties:
-        bucket: { type: string, example: "qiniu/agent-resume", description: 服务商/bucket 复合标识 }
+        bucket: { type: string, example: "qiniu-agent-resume", description: 系统内全局唯一的 bucket 名 }
         key: { type: string }
         expires_seconds: { type: integer, default: 900 }
         storage_type: { type: string, enum: [standard, infrequent, archive, deep_archive], default: standard }
@@ -736,7 +768,7 @@ components:
       type: object
       required: [bucket, key, total_size]
       properties:
-        bucket: { type: string, example: "qiniu/agent-resume" }
+        bucket: { type: string, example: "qiniu-agent-resume" }
         key: { type: string }
         total_size: { type: integer, format: int64 }
         chunk_size: { type: integer, format: int64, default: 8388608, minimum: 1048576, maximum: 536870912, description: 1MiB~512MiB }

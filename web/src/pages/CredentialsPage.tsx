@@ -66,7 +66,7 @@ export default function CredentialsPage() {
           <Space wrap align="start" size={12}>
             <Form.Item
               name="bucket"
-              label="Bucket（服务商/bucket）"
+              label="Bucket（全局唯一名称）"
               rules={[{ required: true, message: "请选择 Bucket" }]}
               style={{ minWidth: 280 }}
             >

@@ -261,7 +261,7 @@ export async function saveSystemConfig(dc: SystemConfig): Promise<SystemConfig> 
 
 // ---- 接入密钥（App Key）----
 // 外部系统用 sk_ 开头的密钥调用文件接口，替代把完整的 Admin Token
-// 暴露给第三方。每把 key 绑定 服务商/bucket + 权限(读/写/删/管理)。
+// 暴露给第三方。每把 key 绑定全局唯一 bucket + 权限(读/写/删/管理)。
 
 export const PERM_OPTIONS = [
   { value: "read", label: "读（列表 / 下载 / 元数据）" },
@@ -279,6 +279,7 @@ export interface AppKey {
   id: string;
   name: string;
   enabled: boolean;
+  secret_available: boolean;
   buckets: AppKeyBucketPerm[];
   expires_at?: string;
   created_at: string;
@@ -305,6 +306,11 @@ export async function listAppKeys(): Promise<AppKey[]> {
 
 export async function createAppKey(input: AppKeyInput): Promise<AppKeyCreateResult> {
   return api<AppKeyCreateResult>("/admin/keys", { method: "POST", body: input, admin: true });
+}
+
+export async function getAppKeySecret(id: string): Promise<string> {
+  const data = await api<{ secret: string }>(`/admin/keys/${encodeURIComponent(id)}/secret`, { admin: true });
+  return data.secret;
 }
 
 export async function updateAppKey(id: string, input: AppKeyInput): Promise<AppKey> {

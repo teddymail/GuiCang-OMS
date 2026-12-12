@@ -1,5 +1,5 @@
 // 接入密钥管理页：为外部系统签发受控的访问密钥（sk_xxx）。
-// 每把密钥绑定若干 服务商/bucket 与权限（读 / 写 / 删 / 管理），
+// 每把密钥绑定若干全局唯一 bucket 与权限（读 / 写 / 删 / 管理），
 // 外部系统用 Authorization: Bearer <sk_xxx> 调用文件接口，
 // 不再需要把完整的 Admin Token 交给第三方。
 import { useEffect, useState } from "react";
@@ -7,11 +7,11 @@ import {
   Alert, App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { CopyOutlined, DeleteOutlined, EditOutlined, KeyOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, KeyOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import dayjs, { Dayjs } from "dayjs";
 import {
   AppKey, AppKeyBucketPerm, AppKeyInput, PERM_OPTIONS, Bucket,
-  createAppKey, deleteAppKey, listAppKeys, listBuckets, updateAppKey,
+  createAppKey, deleteAppKey, getAppKeySecret, listAppKeys, listBuckets, updateAppKey,
 } from "../api/client";
 
 const PERM_LABELS: Record<string, string> = Object.fromEntries(
@@ -25,6 +25,12 @@ interface KeyFormValues {
   expires_at?: Dayjs;
 }
 
+interface RevealedSecret {
+  id: string;
+  name: string;
+  secret: string;
+}
+
 export default function AppKeysPage() {
   const { message } = App.useApp();
   const [form] = Form.useForm<KeyFormValues>();
@@ -34,7 +40,7 @@ export default function AppKeysPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AppKey | undefined>(undefined);
   const [saving, setSaving] = useState(false);
-  const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [revealedSecret, setRevealedSecret] = useState<RevealedSecret | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -56,7 +62,6 @@ export default function AppKeysPage() {
 
   const openCreate = () => {
     setEditing(undefined);
-    setNewSecret(null);
     form.resetFields();
     form.setFieldsValue({
       enabled: true,
@@ -67,7 +72,6 @@ export default function AppKeysPage() {
 
   const openEdit = (k: AppKey) => {
     setEditing(k);
-    setNewSecret(null);
     form.setFieldsValue({
       name: k.name,
       enabled: k.enabled,
@@ -91,8 +95,8 @@ export default function AppKeysPage() {
         message.success("密钥已更新");
       } else {
         const res = await createAppKey(input);
-        setNewSecret(res.secret);
-        message.success("密钥已创建，请立即保存明文密钥");
+        setRevealedSecret({ id: res.key.id, name: res.key.name, secret: res.secret });
+        message.success("密钥已创建并立即生效");
       }
       setModalOpen(false);
       load();
@@ -101,6 +105,25 @@ export default function AppKeysPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const reveal = async (k: AppKey) => {
+    if (!k.secret_available) {
+      message.warning("旧密钥只保存了不可逆哈希，无法恢复明文；请新建密钥替换");
+      return;
+    }
+    try {
+      const secret = await getAppKeySecret(k.id);
+      setRevealedSecret({ id: k.id, name: k.name, secret });
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const copyRevealedSecret = async () => {
+    if (!revealedSecret) return;
+    await navigator.clipboard.writeText(revealedSecret.secret);
+    message.success("密钥已复制");
   };
 
   const remove = async (id: string) => {
@@ -119,7 +142,12 @@ export default function AppKeysPage() {
       dataIndex: "name",
       render: (name: string, k) => (
         <Space direction="vertical" size={0}>
-          <Typography.Text strong>{name}</Typography.Text>
+          <Space size={6}>
+            <Typography.Text strong>{name}</Typography.Text>
+            <Tag color={k.secret_available ? "blue" : "orange"}>
+              {k.secret_available ? "可查看" : "旧密钥"}
+            </Tag>
+          </Space>
           <Tooltip title="密钥 ID（ak_xxx）仅用于后台标识，不能作为 Bearer Token 调用文件接口">
             <Typography.Text code type="secondary" style={{ fontSize: 12 }}>
               {k.id}（仅标识）
@@ -161,9 +189,20 @@ export default function AppKeysPage() {
     },
     {
       title: "操作",
-      width: 140,
+      width: 230,
       render: (_, k) => (
         <Space>
+          <Tooltip title={k.secret_available ? "查看明文密钥" : "旧密钥只保存哈希，无法恢复；请新建密钥替换"}>
+            <Button
+              type="link"
+              size="small"
+              icon={<EyeOutlined />}
+              disabled={!k.secret_available}
+              onClick={() => reveal(k)}
+            >
+              查看
+            </Button>
+          </Tooltip>
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(k)}>
             编辑
           </Button>
@@ -194,7 +233,8 @@ export default function AppKeysPage() {
               </span>
               <span>
                 列表里的 <Typography.Text code>{"<ak_xxx>"}</Typography.Text> 只是密钥 ID，仅用于后台标识，不能调用文件接口；
-                真正的明文密钥是 <Typography.Text code>{"<sk_xxx>"}</Typography.Text>，只在创建成功时显示一次，请立即复制保存。
+                真正的明文密钥是 <Typography.Text code>{"<sk_xxx>"}</Typography.Text>，登录后台的管理员可随时查看。
+                升级前创建的旧密钥只保存了不可逆哈希，无法恢复明文，需要新建密钥替换。
               </span>
             </Space>
           }
@@ -209,33 +249,6 @@ export default function AppKeysPage() {
         </Space>
         <Table rowKey="id" size="middle" columns={columns} dataSource={keys} loading={loading} pagination={false} />
       </Card>
-
-      {newSecret && (
-        <Card size="small" title="密钥创建成功">
-          <Alert
-            type="success"
-            showIcon
-            message="明文密钥仅显示这一次"
-            description={
-              <Space direction="vertical" size={8} style={{ width: "100%" }}>
-                <Typography.Text type="secondary">
-                  这是 <Typography.Text code>sk_</Typography.Text> 开头的明文密钥，关闭后无法再查看，请立即复制保存。
-                </Typography.Text>
-                <Input.TextArea className="fs-key" rows={2} value={newSecret} readOnly />
-                <Button
-                  icon={<CopyOutlined />}
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(newSecret);
-                    message.success("已复制");
-                  }}
-                >
-                  复制密钥
-                </Button>
-              </Space>
-            }
-          />
-        </Card>
-      )}
 
       <Modal
         title={editing ? "编辑密钥" : "新建密钥"}
@@ -272,7 +285,7 @@ export default function AppKeysPage() {
                     >
                       <Select
                         showSearch
-                        placeholder="服务商/bucket"
+                        placeholder="选择已配置的 Bucket"
                         optionFilterProp="label"
                         options={buckets.map((b) => ({ value: b.name, label: b.name }))}
                       />
@@ -295,6 +308,34 @@ export default function AppKeysPage() {
             )}
           </Form.List>
         </Form>
+      </Modal>
+
+      <Modal
+        title={`密钥内容${revealedSecret ? ` · ${revealedSecret.name}` : ""}`}
+        open={revealedSecret !== null}
+        onCancel={() => setRevealedSecret(null)}
+        destroyOnHidden
+        footer={[
+          <Button key="close" onClick={() => setRevealedSecret(null)}>关闭</Button>,
+          <Button key="copy" type="primary" icon={<CopyOutlined />} onClick={copyRevealedSecret}>
+            复制密钥
+          </Button>,
+        ]}
+      >
+        <Space direction="vertical" size={10} style={{ width: "100%" }}>
+          <Alert
+            type="warning"
+            showIcon
+            message="这是可直接调用文件接口的凭证"
+            description="请只在可信系统中使用，并通过 Authorization: Bearer 请求头传递，不要写入前端代码或公开日志。"
+          />
+          <Input.TextArea className="fs-key" rows={3} value={revealedSecret?.secret || ""} readOnly />
+          {revealedSecret && (
+            <Typography.Text code type="secondary" style={{ fontSize: 12 }}>
+              {revealedSecret.id}
+            </Typography.Text>
+          )}
+        </Space>
       </Modal>
     </Space>
   );

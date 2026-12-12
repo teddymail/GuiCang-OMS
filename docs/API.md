@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 鉴权 | `POST /api/v1/admin/login` | 后台用户名密码换会话 Token |
 | 接入密钥 | `GET/POST /api/v1/admin/keys*` | 为外部系统签发受控密钥（`sk_xxx`），按 bucket 授权 |
-| 上传（直传） | `PUT/POST /api/v1/files/{p}/{b}/{key}` | 小文件、服务端中转 |
+| 上传（直传） | `PUT/POST /api/v1/files/{bucket}/{key}` | 小文件、服务端中转 |
 | 上传（分片续传） | `/api/v1/upload/sessions*` | 大文件、弱网、断点续传 |
 | 上传（直传凭证） | `POST /api/v1/upload-tokens` | 公网客户端直传云厂商，不经网关 |
 | 下载 | `GET /api/v1/url/...` → 签名链接 → 302 | 私密下载 / 预览 |
@@ -35,6 +35,7 @@
 ### 2.1 标识规则
 
 - **bucket 标识**：系统内**全局唯一**的名称（建议格式：`服务商-真实桶名`，如 `qiniu-agent-resume`、`demo`）。服务商在网关内部解析，上游调用时**只需要 bucket，不需要知道底层服务商**；配置里用 `remote_name` 记录云厂商真实桶名（留空则等于名称）。
+- **API 路径**：标准路径只包含全局唯一 Bucket 名。旧版 `/{provider}/{bucket}/...` 路径仍兼容，但不建议新接入使用；任一时刻请以 `/api/v1/my/buckets` 返回的名称为准。
 - **key（对象路径）**：支持任意层级，如 `dir/sub/file.png`。放在 URL 路径中的 key 段需要做 **一次** URL 编码
   （中文、空格等），网关侧会原样解码后再操作云厂商对象。
   - 例如 bucket=`qiniu-agent-resume`、key = `qiniu测试/111.png` → 路径写成 `/api/v1/files/qiniu-agent-resume/qiniu%E6%B5%8B%E8%AF%95/111.png`；
@@ -94,7 +95,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/admin/login \
 ### 3.2 接入密钥（App Key）管理
 
 后台签发的受控密钥，供外部系统调用文件接口。**外部系统不要拿 Admin Token 调文件接口**，
-用密钥把权限收窄到指定 服务商/bucket 与操作。
+用密钥把权限收窄到指定全局唯一 Bucket 与操作。
 
 权限点：
 
@@ -117,19 +118,25 @@ curl -X POST http://127.0.0.1:8080/api/v1/admin/login \
   "enabled": true,
   "buckets": [
     { "bucket": "qiniu-agent-resume", "perms": ["read", "write"] },
-    { "bucket": "aliyun/ali-bucket", "perms": ["read"] }
+    { "bucket": "aliyun-ali-bucket", "perms": ["read"] }
   ],
   "expires_at": "2027-01-01T00:00:00Z"
 }
 ```
 
-响应 `201`（**明文 `secret` 只返回这一次**，服务端只存 SHA-256 哈希）：
+响应 `201`。新密钥创建成功后立即生效，创建后的下一次文件请求就可以使用，无需等待或刷新：
 
 ```json
 {
-  "key": { "id": "ak_...", "name": "订单系统", "enabled": true, "buckets": [...] },
+  "key": {
+    "id": "ak_...",
+    "name": "订单系统",
+    "enabled": true,
+    "secret_available": true,
+    "buckets": [...]
+  },
   "secret": "sk_...",
-  "warning": "secret is shown only once, store it safely"
+  "warning": "secret is available to authenticated administrators; store it securely"
 }
 ```
 
@@ -137,9 +144,14 @@ curl -X POST http://127.0.0.1:8080/api/v1/admin/login \
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/v1/admin/keys` | 密钥列表（不含哈希） |
+| `GET` | `/api/v1/admin/keys` | 密钥列表（不含明文和哈希，`secret_available` 标识能否查看） |
+| `GET` | `/api/v1/admin/keys/{id}/secret` | 由管理员查看已签发的新密钥明文 |
 | `PUT` | `/api/v1/admin/keys/{id}` | 编辑：改名 / 启停 / 改授权 / 改过期时间 |
 | `DELETE` | `/api/v1/admin/keys/{id}` | 删除（立即失效） |
+
+新密钥同时保存明文与 SHA-256 哈希：鉴权通过哈希索引同步完成，明文仅供已登录管理员在后台查看。
+`server.keys_store`（默认 `data/appkeys.json`）因此包含可直接使用的 Bearer 凭证，服务会将其权限限制为 `0600`。
+升级前创建的旧密钥只有不可逆哈希，仍可鉴权但不能查看明文；查看接口会返回 `409`，请新建密钥替换。
 
 #### 外部系统使用示例
 
@@ -162,6 +174,9 @@ curl -X POST -H "Authorization: Bearer sk_xxxx" \
 
 权限不足时返回 `403 {"error": "permission denied: key has no <perm> on <bucket>"}`；
 密钥被停用 / 过期 / 删除后返回 `401`。
+
+> 如果错误里出现 `key has no write on qiniu`，说明请求被旧版路由误把服务商名当成了 Bucket。
+> 当前版本会把旧路径 `qiniu/<bucket>/...` 规范化为真实 Bucket；标准请求仍应写成 `/<bucket>/...`。
 
 ---
 
@@ -275,6 +290,9 @@ curl -X PUT 'http://127.0.0.1:8080/api/v1/files/qiniu-agent-resume/photo.jpg' \
 - 网关校验签名（过期 / 篡改 / `bind_ip` 开启时 IP 不匹配 → 403）；
 - 通过后 **302 重定向**到云厂商**短时**私有 URL（有效期 `auth.upstream_ttl`），客户端直连 CDN 下载；
 - 浏览器/HTTP 客户端默认自动跟随 302。
+
+> `/api/v1/files/...` 不能跳过签名直接当公开下载地址；未携带 `exp` / `sig` 时返回
+> `403 {"error":"missing or invalid exp"}` 是预期行为。请先调用 `GET /api/v1/url/...`。
 
 ```bash
 # 浏览器直接打开 minted url 即可；命令行：

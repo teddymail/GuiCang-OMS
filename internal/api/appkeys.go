@@ -12,27 +12,30 @@ import (
 	"fileservice/internal/appkey"
 )
 
-// keyView is the safe representation of a key returned to clients: the
-// secret hash is never exposed.
+// keyView is the safe representation of a key returned to clients.
+// Plaintext secrets are omitted from list responses and can only be
+// fetched through the admin-only reveal endpoint.
 type keyView struct {
-	ID        string              `json:"id"`
-	Name      string              `json:"name"`
-	Enabled   bool                `json:"enabled"`
-	Buckets   []appkey.BucketPerm `json:"buckets"`
-	ExpiresAt *time.Time          `json:"expires_at,omitempty"`
-	CreatedAt time.Time           `json:"created_at"`
-	UpdatedAt time.Time           `json:"updated_at"`
+	ID              string              `json:"id"`
+	Name            string              `json:"name"`
+	Enabled         bool                `json:"enabled"`
+	SecretAvailable bool                `json:"secret_available"`
+	Buckets         []appkey.BucketPerm `json:"buckets"`
+	ExpiresAt       *time.Time          `json:"expires_at,omitempty"`
+	CreatedAt       time.Time           `json:"created_at"`
+	UpdatedAt       time.Time           `json:"updated_at"`
 }
 
 func toKeyView(k *appkey.Key) keyView {
 	return keyView{
-		ID:        k.ID,
-		Name:      k.Name,
-		Enabled:   k.Enabled,
-		Buckets:   k.Buckets,
-		ExpiresAt: k.ExpiresAt,
-		CreatedAt: k.CreatedAt,
-		UpdatedAt: k.UpdatedAt,
+		ID:              k.ID,
+		Name:            k.Name,
+		Enabled:         k.Enabled,
+		SecretAvailable: k.HasRecoverableSecret(),
+		Buckets:         k.Buckets,
+		ExpiresAt:       k.ExpiresAt,
+		CreatedAt:       k.CreatedAt,
+		UpdatedAt:       k.UpdatedAt,
 	}
 }
 
@@ -92,7 +95,8 @@ func (s *Server) listAppKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 // createAppKey implements POST /api/v1/admin/keys. The plaintext secret
-// is returned exactly once; only its hash is stored.
+// is stored so administrators can reveal it later, while the hash
+// remains the authentication source.
 func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requireKeys(w) {
 		return
@@ -126,6 +130,7 @@ func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 		ID:         appkey.NewID(),
 		Name:       name,
 		SecretHash: appkey.HashSecret(secret),
+		Secret:     secret,
 		Enabled:    enabled,
 		Buckets:    req.Buckets,
 		ExpiresAt:  req.ExpiresAt,
@@ -140,10 +145,11 @@ func (s *Server) createAppKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "persist keys: "+err.Error())
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"key":     toKeyView(k),
 		"secret":  secret,
-		"warning": "secret is shown only once, store it safely",
+		"warning": "secret is available to authenticated administrators; store it securely",
 	})
 }
 
@@ -214,4 +220,26 @@ func (s *Server) deleteAppKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+}
+
+// revealAppKeySecret implements GET /api/v1/admin/keys/{id}/secret.
+// Legacy keys only contain a one-way hash and must be recreated before
+// their plaintext token can be recovered.
+func (s *Server) revealAppKeySecret(w http.ResponseWriter, r *http.Request) {
+	if !s.requireKeys(w) {
+		return
+	}
+	id := r.PathValue("id")
+	k, ok := s.keys.Get(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "key not found")
+		return
+	}
+	if !k.HasRecoverableSecret() {
+		writeError(w, http.StatusConflict, "plaintext secret unavailable for legacy key; recreate the key")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	writeJSON(w, http.StatusOK, map[string]string{"secret": k.Secret})
 }

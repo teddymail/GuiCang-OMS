@@ -45,17 +45,26 @@ type BucketPerm struct {
 	Perms  []string `json:"perms"`
 }
 
-// Key is a persisted access key. SecretHash stores the SHA-256 of the
-// plaintext secret; the plaintext is returned only once at creation.
+// Key is a persisted access key. SecretHash remains the authentication
+// source; Secret is retained so administrators can recover a key they
+// issued. The key file must stay private (0600) because it now contains
+// recoverable bearer credentials.
 type Key struct {
 	ID         string       `json:"id"`
 	Name       string       `json:"name"`
 	SecretHash string       `json:"secret_hash"`
+	Secret     string       `json:"secret,omitempty"`
 	Enabled    bool         `json:"enabled"`
 	Buckets    []BucketPerm `json:"buckets"`
 	ExpiresAt  *time.Time   `json:"expires_at,omitempty"`
 	CreatedAt  time.Time    `json:"created_at"`
 	UpdatedAt  time.Time    `json:"updated_at"`
+}
+
+// HasRecoverableSecret reports whether the stored plaintext secret is
+// present and consistent with the authentication hash.
+func (k *Key) HasRecoverableSecret() bool {
+	return k != nil && k.Secret != "" && HashSecret(k.Secret) == k.SecretHash
 }
 
 // Allows reports whether the key grants perm on the given bucket.
@@ -114,6 +123,11 @@ func (s *Store) load() error {
 	if err := json.Unmarshal(data, &list); err != nil {
 		return err
 	}
+	// Existing installations may have created this file with a more
+	// permissive mode. Tighten it before accepting any secrets.
+	if err := os.Chmod(s.path, 0o600); err != nil {
+		return err
+	}
 	for _, k := range list {
 		s.keys[k.ID] = k
 		if k.SecretHash != "" {
@@ -125,12 +139,14 @@ func (s *Store) load() error {
 
 // Save writes the current key set to disk with 0600 permissions.
 func (s *Store) Save() error {
+	// Keep mutations out until the snapshot is fully written. Otherwise a
+	// concurrent create could be overwritten by an older in-flight save.
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	list := make([]*Key, 0, len(s.keys))
 	for _, k := range s.keys {
-		list = append(list, k)
+		list = append(list, cloneKey(k))
 	}
-	s.mu.RUnlock()
 	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.After(list[j].CreatedAt) })
 	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
@@ -139,7 +155,11 @@ func (s *Store) Save() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, data, 0o600)
+	if err := os.WriteFile(s.path, data, 0o600); err != nil {
+		return err
+	}
+	// WriteFile does not tighten permissions on an existing file.
+	return os.Chmod(s.path, 0o600)
 }
 
 // List returns all keys, newest first.
@@ -148,7 +168,7 @@ func (s *Store) List() []*Key {
 	defer s.mu.RUnlock()
 	out := make([]*Key, 0, len(s.keys))
 	for _, k := range s.keys {
-		out = append(out, k)
+		out = append(out, cloneKey(k))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out
@@ -159,7 +179,10 @@ func (s *Store) Get(id string) (*Key, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	k, ok := s.keys[id]
-	return k, ok
+	if !ok {
+		return nil, false
+	}
+	return cloneKey(k), true
 }
 
 // GetBySecret finds a key by its plaintext secret.
@@ -173,7 +196,7 @@ func (s *Store) GetBySecret(secret string) (*Key, bool) {
 	if !ok {
 		return nil, false
 	}
-	return s.keys[id], true
+	return cloneKey(s.keys[id]), true
 }
 
 // Create inserts a new key.
@@ -183,7 +206,7 @@ func (s *Store) Create(k *Key) error {
 	if _, exists := s.keys[k.ID]; exists {
 		return errors.New("key already exists")
 	}
-	s.keys[k.ID] = k
+	s.keys[k.ID] = cloneKey(k)
 	s.byHash[k.SecretHash] = k.ID
 	return nil
 }
@@ -198,7 +221,7 @@ func (s *Store) Update(k *Key) error {
 		return errors.New("key not found")
 	}
 	delete(s.byHash, old.SecretHash)
-	s.keys[k.ID] = k
+	s.keys[k.ID] = cloneKey(k)
 	if k.SecretHash != "" {
 		s.byHash[k.SecretHash] = k.ID
 	}
@@ -234,6 +257,25 @@ func NewSecret() string {
 func HashSecret(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])
+}
+
+func cloneKey(k *Key) *Key {
+	if k == nil {
+		return nil
+	}
+	out := *k
+	out.Buckets = make([]BucketPerm, len(k.Buckets))
+	for i, bp := range k.Buckets {
+		out.Buckets[i] = BucketPerm{
+			Bucket: bp.Bucket,
+			Perms:  append([]string(nil), bp.Perms...),
+		}
+	}
+	if k.ExpiresAt != nil {
+		expiresAt := *k.ExpiresAt
+		out.ExpiresAt = &expiresAt
+	}
+	return &out
 }
 
 func randHex(n int) string {

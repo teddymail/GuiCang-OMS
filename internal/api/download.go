@@ -20,8 +20,7 @@ func (s *Server) mintURL(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.pathRoute(w, r); !ok {
 		return
 	}
-	bucket := r.PathValue("bucket")
-	key := r.PathValue("key")
+	resolved := resolvedPathFromRequest(r)
 	ttl := s.cfg.Auth.DefaultTTL
 	if v := r.URL.Query().Get("expires"); v != "" {
 		secs, err := strconv.ParseInt(v, 10, 64)
@@ -37,7 +36,7 @@ func (s *Server) mintURL(w http.ResponseWriter, r *http.Request) {
 		ttl = s.cfg.Auth.DefaultTTL
 	}
 	exp := time.Now().Add(ttl)
-	resource := "/api/v1/files/" + bucket + "/" + key
+	resource := signedDownloadPath(resolved)
 	sig := s.signer.Sign(resource, exp, authClientIP(r, s.cfg.Auth.BindIP))
 	query := url.Values{}
 	for k, v := range sig {
@@ -52,7 +51,7 @@ func (s *Server) mintURL(w http.ResponseWriter, r *http.Request) {
 	u := url.URL{
 		Scheme:   requestScheme(r),
 		Host:     r.Host,
-		Path:     "/api/v1/files/" + bucket + "/" + key,
+		Path:     resource,
 		RawQuery: query.Encode(),
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -60,6 +59,13 @@ func (s *Server) mintURL(w http.ResponseWriter, r *http.Request) {
 		"resource":   resource,
 		"expires_at": exp.UTC().Format(time.RFC3339),
 	})
+}
+
+func signedDownloadPath(p resolvedPath) string {
+	if p.ProviderPrefix != "" {
+		return "/api/v1/files/" + p.ProviderPrefix + "/" + p.Bucket + "/" + p.Key
+	}
+	return "/api/v1/files/" + p.Bucket + "/" + p.Key
 }
 
 // download redirects a signed request to a short-lived provider URL.

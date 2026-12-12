@@ -242,7 +242,13 @@ func (s *Server) guard(auth authLevel, perm string, h http.HandlerFunc) http.Han
 		case authPublic, authSigned:
 			// authSigned is enforced by its own signature middleware.
 		}
-		if perm != "" && !s.requirePerm(w, r, perm, r.PathValue("bucket")) {
+		resolved, ok := s.resolvePath(r)
+		if !ok {
+			writeError(w, http.StatusNotFound, "bucket not configured: "+resolved.Bucket)
+			return
+		}
+		r = withResolvedPath(r, resolved)
+		if perm != "" && !s.requirePerm(w, r, perm, resolved.Bucket) {
 			return
 		}
 		h(w, r)
