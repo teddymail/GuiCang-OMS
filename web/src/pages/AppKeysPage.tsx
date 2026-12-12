@@ -13,6 +13,7 @@ import {
   AppKey, AppKeyBucketPerm, AppKeyInput, PERM_OPTIONS, Bucket,
   createAppKey, deleteAppKey, getAppKeySecret, listAppKeys, listBuckets, updateAppKey,
 } from "../api/client";
+import { copyText } from "../lib/clipboard";
 
 const PERM_LABELS: Record<string, string> = Object.fromEntries(
   PERM_OPTIONS.map((o) => [o.value, o.value])
@@ -40,6 +41,7 @@ export default function AppKeysPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AppKey | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [revealedSecret, setRevealedSecret] = useState<RevealedSecret | null>(null);
 
   const load = async () => {
@@ -122,8 +124,15 @@ export default function AppKeysPage() {
 
   const copyRevealedSecret = async () => {
     if (!revealedSecret) return;
-    await navigator.clipboard.writeText(revealedSecret.secret);
-    message.success("密钥已复制");
+    setCopying(true);
+    try {
+      await copyText(revealedSecret.secret);
+      message.success("密钥已复制");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "复制失败，请手动选择密钥后复制");
+    } finally {
+      setCopying(false);
+    }
   };
 
   const remove = async (id: string) => {
@@ -317,7 +326,7 @@ export default function AppKeysPage() {
         destroyOnHidden
         footer={[
           <Button key="close" onClick={() => setRevealedSecret(null)}>关闭</Button>,
-          <Button key="copy" type="primary" icon={<CopyOutlined />} onClick={copyRevealedSecret}>
+          <Button key="copy" type="primary" icon={<CopyOutlined />} loading={copying} onClick={copyRevealedSecret}>
             复制密钥
           </Button>,
         ]}

@@ -17,6 +17,7 @@ import ImageThumb from "../components/ImageThumb";
 import NewFolderModal from "../components/NewFolderModal";
 import PreviewModal, { PreviewState } from "../components/PreviewModal";
 import UploadModal from "../components/UploadModal";
+import { copyText } from "../lib/clipboard";
 import { RowActions, buildRowMenu } from "../lib/fileActions";
 import { STORAGE_COLORS, STORAGE_LABELS, fileVisual, fmtSize, previewKind } from "../lib/fileMeta";
 
@@ -195,7 +196,7 @@ export default function FilesPage() {
   const copyLink = async (key: string) => {
     try {
       const url = await mintURL(bucket, key);
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       message.success("签名链接已复制（默认有效期）");
     } catch (e) {
       message.error(e instanceof Error ? e.message : "生成链接失败");

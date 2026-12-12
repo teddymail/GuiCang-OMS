@@ -3,6 +3,7 @@ import { App, Button, Descriptions, Modal, Space, Tag, Typography } from "antd";
 import { CopyOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import type { ObjectInfo } from "../api/client";
+import { copyText } from "../lib/clipboard";
 import { STORAGE_COLORS, STORAGE_LABELS, fileVisual, fmtSize } from "../lib/fileMeta";
 
 export interface StatState {
@@ -17,6 +18,15 @@ export default function FilePropertiesModal({ stat, onClose }: { stat: StatState
   if (!stat) return null;
   const { object: o, link, name, isFolder } = stat;
   const vis = fileVisual(stat.object.key);
+  const copyLink = async () => {
+    if (!link) return;
+    try {
+      await copyText(link);
+      message.success("链接已复制");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "复制失败，请手动选择链接后复制");
+    }
+  };
   return (
     <Modal
       title="文件属性"
@@ -101,10 +111,7 @@ export default function FilePropertiesModal({ stat, onClose }: { stat: StatState
               <Button
                 size="small"
                 icon={<CopyOutlined />}
-                onClick={() => {
-                  navigator.clipboard.writeText(link);
-                  message.success("链接已复制");
-                }}
+                onClick={copyLink}
               />
             </Space>
           </Descriptions.Item>

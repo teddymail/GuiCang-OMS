@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Alert, App, Button, Card, Form, Input, InputNumber, Select, Space, Typography } from "antd";
 import { CopyOutlined } from "@ant-design/icons";
 import { Bucket, STORAGE_OPTIONS, StorageType, UploadToken, api, listBuckets } from "../api/client";
+import { copyText } from "../lib/clipboard";
 import { STORAGE_HINTS } from "../lib/fileMeta";
 
 interface CredentialFormValues {
@@ -42,8 +43,12 @@ export default function CredentialsPage() {
 
   const copy = async () => {
     if (!result) return;
-    await navigator.clipboard.writeText(result.token);
-    message.success("凭证已复制");
+    try {
+      await copyText(result.token);
+      message.success("凭证已复制");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "复制失败，请手动选择凭证后复制");
+    }
   };
 
   return (
